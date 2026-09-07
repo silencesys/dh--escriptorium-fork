@@ -25,7 +25,7 @@
                     type="checkbox"
                     class="sr-only"
                     :checked="selected"
-                    :aria-label="`Select ${page.name || page.filename || page.title || `Page ${page.pk}`}`"
+                    :aria-label="`Select ${pageLabel}`"
                     readonly
                 >
                 <CheckCircleFilledIcon aria-hidden="true" />
@@ -41,9 +41,9 @@
                 theme="escr-tooltip-small"
                 class="filename"
             >
-                <span>{{ page.name || page.filename || page.title || `Page ${page.pk}` }}</span>
+                <span>{{ pageLabel }}</span>
                 <template #popper>
-                    {{ page.name || page.filename || page.title || `Page ${page.pk}` }}
+                    {{ pageLabel }}
                 </template>
             </VDropdown>
 
@@ -98,6 +98,10 @@ export default {
         ...mapState("collection", {
             collectionItems: (state) => state.currentCollection.items,
         }),
+        pageLabel() {
+            const { name, filename, title, pk } = this.page;
+            return name || filename || title || `Page ${pk}`;
+        },
         /**
          * look up this part's currently selected transcription in the collection store
          */

@@ -29,7 +29,7 @@ export default Vue.extend({
                 this.setElContent(this.line.currentTrans.content);
             }
         },
-        "line.currentTrans": function(n, o) {
+        "line.currentTrans": function(n, _o) {
             if (n!=undefined) {
                 this.setElContent(n.content);
             }
@@ -54,7 +54,9 @@ export default Vue.extend({
     },
     methods: {
         getEl() {
-            return this.$parent.$refs.diplomaticLines.querySelector('div[data-line-pk="' + this.line.pk + '"]');
+            return this.$parent.$refs.diplomaticLines.querySelector(
+                'div[data-line-pk="' + this.line.pk + '"]',
+            );
         },
         setElContent(content) {
             let line = this.getEl();

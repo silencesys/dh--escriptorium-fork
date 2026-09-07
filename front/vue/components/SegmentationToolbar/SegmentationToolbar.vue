@@ -29,7 +29,7 @@
                             :checked="lineNumberingEnabled"
                             :disabled="disabled"
                             :on-change="onToggleLineNumbering"
-                    aria-label="Line numbering (N)"
+                            aria-label="Line numbering (N)"
                         >
                             <template #button-icon>
                                 <LineNumberingIcon style="width: 24px; height: 24px;" />
@@ -51,7 +51,7 @@
                             :checked="autoOrder"
                             :disabled="disabled"
                             :on-change="onToggleAutoOrder"
-                    aria-label="Toggle automatic reordering on line creation/deletion"
+                            aria-label="Toggle automatic reordering on line creation/deletion"
                         >
                             <template #button-icon>
                                 <i class="fas fa-robot" />
@@ -77,7 +77,7 @@
                             :disabled="disabled"
                         >
                             <template #button-icon>
-                                <i class="fas fa-magic"></i>
+                                <i class="fas fa-magic" />
                             </template>
                         </EscrButton>
                         <template #popper>

@@ -323,7 +323,13 @@ export default {
         },
         profilePages() {
             // pages that will trigger the "profile" button to be in the active state
-            return ["/profile/", "/password_change/", "/invite/", "/quotas/instance/", "/instance/status/"];
+            return [
+                "/profile/",
+                "/password_change/",
+                "/invite/",
+                "/quotas/instance/",
+                "/instance/status/",
+            ];
         },
     },
     mounted() {

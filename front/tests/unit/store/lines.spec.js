@@ -3,8 +3,6 @@ jest.mock("../../../src/editor/api");
 import { actions, getters, initialState, mutations } from "../../../src/editor/store/lines";
 import * as api from "../../../src/editor/api";
 
-// lines.js uses lodash as a global `_` (via vendor bundle in production)
-global._ = require("lodash");
 
 describe("lines store", () => {
     describe("getters", () => {
@@ -50,7 +48,7 @@ describe("lines store", () => {
                     rootState: { document: { id: 1 }, parts: { pk: 10 } },
                 };
                 requests = [];
-                api.moveLines = jest.fn(
+                api.moveLines.mockReset().mockImplementation(
                     () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
                 );
             });
@@ -102,8 +100,20 @@ describe("lines store", () => {
                 state = {
                     ...initialState(),
                     all: [
-                        { pk: 1, baseline: [[0, 0], [1, 1]], mask: [[0, 0], [1, 0], [1, 1]], region: null, order: 0 },
-                        { pk: 2, baseline: [[2, 0], [3, 1]], mask: [[2, 0], [3, 0], [3, 1]], region: null, order: 1 },
+                        {
+                            pk: 1,
+                            baseline: [[0, 0], [1, 1]],
+                            mask: [[0, 0], [1, 0], [1, 1]],
+                            region: null,
+                            order: 0,
+                        },
+                        {
+                            pk: 2,
+                            baseline: [[2, 0], [3, 1]],
+                            mask: [[2, 0], [3, 0], [3, 1]],
+                            region: null,
+                            order: 1,
+                        },
                     ],
                     autoOrder: false,
                 };
@@ -112,24 +122,31 @@ describe("lines store", () => {
                 rootState = { document: { id: 1 }, parts: { pk: 10 } };
                 storeGetters = { hasMasks: getters.hasMasks(state) };
 
-                api.mergeLines = jest.fn().mockResolvedValue({
+                api.mergeLines.mockResolvedValue({
                     data: {
                         lines: {
                             deleted: [{ pk: 1 }, { pk: 2 }],
-                            created: { pk: 3, baseline: [[0, 0], [3, 1]], mask: null, transcriptions: [] },
+                            created: {
+                                pk: 3,
+                                baseline: [[0, 0], [3, 1]],
+                                mask: null,
+                                transcriptions: [],
+                            },
                         },
                     },
                 });
             });
 
-            it("dispatches recalculateMasks with the new line pk when lines have masks", async () => {
-                await actions.merge(
-                    { state, dispatch, commit, rootState, getters: storeGetters },
-                    { pks: [1, 2], transcription: 5 },
-                );
+            it(
+                "dispatches recalculateMasks with the new line pk when lines have masks",
+                async () => {
+                    await actions.merge(
+                        { state, dispatch, commit, rootState, getters: storeGetters },
+                        { pks: [1, 2], transcription: 5 },
+                    );
 
-                expect(dispatch).toHaveBeenCalledWith("recalculateMasks", [3]);
-            });
+                    expect(dispatch).toHaveBeenCalledWith("recalculateMasks", [3]);
+                });
 
             it("does not dispatch recalculateMasks when no lines have masks", async () => {
                 state.all.forEach((l) => (l.mask = null));

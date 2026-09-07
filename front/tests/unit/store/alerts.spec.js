@@ -16,12 +16,15 @@ const answer = (status, data) => ({
 describe("alerts store", () => {
     describe("addError", () => {
         it("shows eScriptorium's own error", async () => {
-            expect(await messagesFor(answer(400, { status: "error", error: "Already processing." })))
-                .toEqual(["Error: Already processing."]);
+            const data = { status: "error", error: "Already processing." };
+            expect(await messagesFor(answer(400, data))).toEqual(["Error: Already processing."]);
         });
 
         it("shows DRF's validation errors, by field", async () => {
-            const data = { upload_file: ["Couldn't parse the given file"], non_field_errors: ["Bad mode"] };
+            const data = {
+                upload_file: ["Couldn't parse the given file"],
+                non_field_errors: ["Bad mode"],
+            };
             expect(await messagesFor(answer(400, data))).toEqual([
                 "Error for field upload_file: Couldn't parse the given file",
                 "Error: Bad mode",

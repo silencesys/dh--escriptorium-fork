@@ -117,6 +117,7 @@ js-tests:
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
 
   script:
+    - npm run lint
     - npm test
 
 build:

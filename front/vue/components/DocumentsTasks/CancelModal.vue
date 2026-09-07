@@ -33,7 +33,8 @@
                             v-for="document in documentsTasks"
                             :key="document.pk"
                         >
-                            <strong>{{ document.name }}</strong> owned by <strong>{{ document.owner }}</strong>
+                            <strong>{{ document.name }}</strong> owned by
+                            <strong>{{ document.owner }}</strong>
                         </li>
                     </ul>
                     <p>Please confirm that you want to proceed.</p>
@@ -63,10 +64,10 @@
 
 <script>
 export default {
-    props: [
-        "id",
-        "documentsTasks",
-    ],
+    props: {
+        id: { type: String, required: true },
+        documentsTasks: { type: Array, required: true },
+    },
     data() {
         return {
             loading: false,
@@ -83,7 +84,9 @@ export default {
                     const data = await this.$store.dispatch("cancelDocumentTasks", document.pk)
                     successes.push(data.details)
                 } catch (err) {
-                    errors.push(err.response && err.response.data && err.response.data.error || err.message)
+                    errors.push(
+                        err.response && err.response.data && err.response.data.error || err.message,
+                    )
                 }
             }
 
