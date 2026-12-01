@@ -1,0 +1,225 @@
+/*
+ * The annotation popup (RecogitoJS / Annotorious editor, `.r6o-editor`) of the
+ * transcription and image panels: the surface of the app's menus, fields as in
+ * the modals, a quiet footer. Overrides vue/components/Common/Annotation.css
+ * and Recogito's own theme, both of which stay untouched.
+ */
+html:has(#main.escr-vue-enabled) .r6o-editor {
+    width: 320px;
+    color: var(--text1);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+/* the card */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-editor-inner {
+    overflow: hidden;
+    background: var(--background1);
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 12%);
+}
+/* its pointer: the card's colour and hairline, no shadow of its own */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-arrow:after {
+    background-color: var(--background1);
+    border: 1px solid var(--divider);
+    box-shadow: none;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor.r6o-arrow-top .r6o-arrow {
+    top: -11px;
+    z-index: 1;
+}
+
+/* widgets: stacked fields, no rules between them */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-editor-inner .r6o-widget {
+    min-height: 0;
+    padding: 12px 12px 0;
+    border: none;
+    background: none;
+    font-size: 13px;
+}
+
+/* the comment: a text area like the modals' fields */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-editable-text,
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-readonly-comment {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 64px;
+    padding: 7px 10px;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    background: var(--background1);
+    color: var(--text1);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 18px;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-readonly-comment {
+    min-height: 0;
+    border-color: transparent;
+    background: var(--background2);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-editable-text::placeholder {
+    color: var(--text3);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-editable-text:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-focus);
+    outline: none;
+}
+/* a saved comment's author and date, and its edit/delete menu */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-lastmodified {
+    margin: 6px 0 0;
+    padding: 0;
+    border: none;
+    font-size: 12px;
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-lastmodified-at {
+    color: var(--text3);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-arrow-down {
+    top: 16px;
+    right: 16px;
+    width: 24px;
+    height: 24px;
+    line-height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-arrow-down:hover,
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.comment .r6o-arrow-down.r6o-menu-open {
+    background: var(--nav-hover);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-comment-dropdown-menu {
+    top: 42px;
+    right: 12px;
+    padding: 4px;
+    background: var(--background1);
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 12%);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-comment-dropdown-menu li {
+    padding: 0 10px;
+    border-radius: 8px;
+    line-height: 32px;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-comment-dropdown-menu li:hover {
+    background: var(--nav-hover);
+}
+
+/* an ontology component: its name over a select or a text field */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-editor-inner .keyvalue-widget label {
+    display: block;
+    margin: 0 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.keyvalue-widget :is(select, input) {
+    box-sizing: border-box;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    background-color: var(--background1);
+    color: var(--text1);
+    font-family: inherit;
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.keyvalue-widget select {
+    padding-right: 30px;
+    appearance: none;
+    background: var(--background1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 7px center;
+    cursor: pointer;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.keyvalue-widget :is(select, input):hover {
+    border-color: var(--background2-darker);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-widget.keyvalue-widget :is(select, input):focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-focus);
+    outline: none;
+}
+
+/* footer: delete at the start, Cancel and Ok at the end */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-editor-inner .r6o-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 32px;
+    height: 32px;
+    margin: 0;
+    padding: 0 14px;
+    border: 1px solid var(--primary);
+    border-radius: 8px;
+    background-color: var(--primary);
+    color: var(--button-text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 30px;
+    box-shadow: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn:hover {
+    border-color: var(--primary-dark);
+    background-color: var(--primary-dark);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn:focus-visible {
+    box-shadow: 0 0 0 3px var(--primary-focus);
+    outline: none;
+}
+/* Cancel: the neutral hairline button of the modals */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.outline {
+    border-color: var(--divider);
+    background-color: var(--background1);
+    color: var(--text1);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.outline:hover {
+    border-color: var(--background2-darker);
+    background-color: var(--background1);
+    color: var(--text1);
+}
+/* delete: a quiet square icon button (Lucide's trash), red on hover */
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.delete-annotation {
+    position: static;
+    width: 32px;
+    padding: 0;
+    margin-right: auto;
+    border-color: transparent;
+    background-color: transparent;
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.delete-annotation svg {
+    display: none;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.delete-annotation::before {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 16px;
+    margin: auto;
+    background-color: currentColor;
+    -webkit-mask: var(--escr-icon-trash) center / contain no-repeat;
+    mask: var(--escr-icon-trash) center / contain no-repeat;
+}
+html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.delete-annotation:hover {
+    border-color: transparent;
+    background-color: color-mix(in srgb, var(--alert) 10%, transparent);
+    color: var(--alert);
+}

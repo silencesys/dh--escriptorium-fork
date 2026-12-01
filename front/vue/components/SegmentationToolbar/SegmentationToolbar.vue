@@ -41,6 +41,31 @@
                 <!-- history and display settings, at the end of the row -->
                 <div class="escr-seg-toolbar-end">
                     <VDropdown
+                        v-if="onToggleShapes"
+                        theme="escr-tooltip-small"
+                        placement="bottom"
+                        :distance="8"
+                        :triggers="['hover']"
+                    >
+                        <EscrButton
+                            id="toggle-shapes-button"
+                            color="text"
+                            :class="{ 'escr-shapes-hidden': shapesHidden }"
+                            :aria-label="shapesLabel"
+                            :aria-pressed="String(shapesHidden)"
+                            :disabled="disabled"
+                            :on-click="onToggleShapes"
+                        >
+                            <template #button-icon>
+                                <ShapesHiddenIcon v-if="shapesHidden" />
+                                <ShapesShownIcon v-else />
+                            </template>
+                        </EscrButton>
+                        <template #popper>
+                            {{ shapesLabel }} (H)
+                        </template>
+                    </VDropdown>
+                    <VDropdown
                         id="undo"
                         theme="escr-tooltip-small"
                         placement="bottom"
@@ -190,8 +215,9 @@ import {
     ArrowDown01,
     Check,
     Ellipsis,
+    Eye,
+    EyeOff,
     LayoutTemplate,
-    RectangleHorizontal,
     Redo2,
     ScanLine,
     Spline,
@@ -200,7 +226,6 @@ import {
 import lucideIcon from "../Icons/Lucide/lucideIcon";
 
 const LinesIcon = lucideIcon(Spline);
-const MasksIcon = lucideIcon(RectangleHorizontal);
 const RegionsIcon = lucideIcon(LayoutTemplate);
 const RedoIcon = lucideIcon(Redo2);
 const UndoIcon = lucideIcon(Undo2);
@@ -208,6 +233,8 @@ const CheckIcon = lucideIcon(Check);
 const MoreIcon = lucideIcon(Ellipsis);
 const ReorderIcon = lucideIcon(ArrowDown01);
 const CalculateMasksIcon = lucideIcon(ScanLine);
+const ShapesShownIcon = lucideIcon(Eye);
+const ShapesHiddenIcon = lucideIcon(EyeOff);
 
 export default {
     name: "EscrSegmentationToolbar",
@@ -221,6 +248,8 @@ export default {
         RedoIcon,
         ReorderIcon,
         SegmentedButtonGroup,
+        ShapesHiddenIcon,
+        ShapesShownIcon,
         UndoIcon,
         VDropdown,
         VMenu,
@@ -320,6 +349,20 @@ export default {
             required: true,
             default: () => {},
         },
+        /**
+         * True while the lines, masks and regions are hidden
+         */
+        shapesHidden: {
+            type: Boolean,
+            default: false,
+        },
+        /**
+         * Callback function for hiding and showing the lines, masks and regions
+         */
+        onToggleShapes: {
+            type: Function,
+            default: null,
+        },
 
     },
     computed: {
@@ -327,22 +370,19 @@ export default {
             "lines": (state) => state.lines.all,
         }),
         ...mapGetters("lines", ["hasMasks"]),
+        shapesLabel() {
+            return `${this.shapesHidden ? "Show" : "Hide"} lines and regions`;
+        },
         /**
-         * Get objects for the three modes (lines, regions, masks)
+         * Get objects for the modes: lines (with their masks) and regions
          */
         modeOptions() {
             return [
                 {
                     value: "lines",
                     label: LinesIcon,
-                    selected: this.displayMode === "lines",
-                    tooltip: "Lines mode (L)",
-                },
-                {
-                    value: "masks",
-                    label: MasksIcon,
-                    selected: this.displayMode === "masks",
-                    tooltip: "Masks mode (M)",
+                    selected: ["lines", "masks"].includes(this.displayMode),
+                    tooltip: "Lines and masks (L)",
                 },
                 {
                     value: "regions",

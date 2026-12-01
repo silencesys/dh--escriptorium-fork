@@ -102,6 +102,11 @@ class SegmenterRegion {
             strokeColor: this.color,
             dashOffset: 5 / this.segmenter.getRatio(),
             strokeWidth: 2 / this.segmenter.getRatio(),
+            // new UI: in screen pixels, the same at every zoom (not the zoom
+            // the region happened to be drawn at)
+            ...(this.segmenter.newUiEnabled
+                ? { strokeScaling: false, strokeWidth: 2, dashOffset: 5 }
+                : {}),
             fillColor: this.segmenter.mode == "regions" ? this.color : null,
             selectedColor: this.segmenter.shadeColor(this.color, -50),
             visible: true,
@@ -226,7 +231,9 @@ class SegmenterRegion {
      */
     refreshSavedState() {
         this.polygonPath.dashArray = this.isUnsaved()
-            ? [10 / this.segmenter.getRatio(), 6 / this.segmenter.getRatio()]
+            ? this.segmenter.newUiEnabled
+                ? [10, 6] // screen pixels: the outline doesn't scale (see constructor)
+                : [10 / this.segmenter.getRatio(), 6 / this.segmenter.getRatio()]
             : null;
     }
 
@@ -347,7 +354,12 @@ class SegmenterLine {
             this.segmenter.directionHintColors[this.type || "None"];
         this.showOrdering();
         this.showDirection();
-        if (this.baselinePath) {
+        if (this.baselinePath && this.segmenter.newUiEnabled) {
+            // in screen pixels, the same at every zoom: a width from the zoom
+            // left each line as thick as the zoom it was last edited at
+            this.baselinePath.strokeScaling = false;
+            this.baselinePath.strokeWidth = this.segmenter.wideLineStrokes ? 5 : 1;
+        } else if (this.baselinePath) {
             if (this.segmenter.wideLineStrokes) {
                 this.baselinePath.strokeWidth = 5 / this.segmenter.getRatio();
             } else {
@@ -379,8 +391,8 @@ class SegmenterLine {
             visible:
                 (this.baseline && this.baseline.length == 0) ||
                 this.segmenter.showMasks,
-            // new UI: outside masks mode, masks are a read-only overlay
-            locked: !this.segmenter.masksEditable(),
+            // new UI: a read-only overlay until its line is selected
+            locked: !this.segmenter.masksEditable(this),
             segments: this.mask,
         });
         // too resource intensive :(
@@ -389,11 +401,9 @@ class SegmenterLine {
 
     select() {
         if (this.selected) return;
-        if (
-            this.maskPath &&
-            this.maskPath.visible &&
-            (!this.segmenter.newUiEnabled || this.segmenter.mode === "masks")
-        ) {
+        if (this.maskPath && this.maskPath.visible) {
+            // new UI: a selected line's mask is edited with its baseline
+            this.maskPath.locked = false;
             this.maskPath.selected = true;
             this.maskPath.fillColor = this.segmenter.shadeColor(
                 this.getMaskColor(),
@@ -403,9 +413,8 @@ class SegmenterLine {
         }
         if (
             this.baselinePath &&
-            (!this.segmenter.newUiEnabled || this.segmenter.mode === "lines")
+            (!this.segmenter.newUiEnabled || this.segmenter.mode !== "regions")
         ) {
-            // TODO: Should selecting masks also select lines??
             this.baselinePath.selected = true;
             this.baselinePath.bringToFront();
             this.baselinePath.strokeColor = this.segmenter.shadeColor(
@@ -443,6 +452,8 @@ class SegmenterLine {
         }
         this.segmenter.removeFromSelection(this);
         this.selected = false;
+        // new UI: back to a read-only overlay
+        if (this.maskPath) this.maskPath.locked = !this.segmenter.masksEditable(this);
     }
 
     toggleSelect() {
@@ -664,6 +675,8 @@ class SegmenterLine {
             strokeWidth: Math.max(2, 4 / this.segmenter.getRatio()),
             opacity: 0.5,
             strokeColor: this.hintColor,
+            // new UI: screen pixels, as the baseline's
+            ...(this.segmenter.newUiEnabled ? { strokeScaling: false, strokeWidth: 4 } : {}),
         });
         this.segmenter.dirHintsGroup.addChild(this.directionHint);
     }
@@ -833,6 +846,8 @@ export class Segmenter {
         // new UI: lines mode shows the masks too, as a read-only overlay
         this.showMasks = newUiEnabled;
         this.showLineNumbers = false;
+        // new UI: lines, masks and regions hidden, to see the image alone
+        this.shapesHidden = false;
         this.showDirectionHint = true;
         this.wideLineStrokes = wideLineStrokes;
 
@@ -1211,11 +1226,17 @@ export class Segmenter {
                         }
                         break;
                     case "m":
-                        // masks mode
+                        // new UI: masks are edited in lines mode
                         if (this.newUiEnabled) {
-                            this.setMode("masks");
+                            this.setMode("lines");
                         } else {
                             this.toggleLineMode();
+                        }
+                        break;
+                    case "h":
+                        // show or hide the lines, masks and regions
+                        if (this.newUiEnabled) {
+                            this.setShapesHidden(!this.shapesHidden);
                         }
                         break;
                     case "n":
@@ -1307,6 +1328,8 @@ export class Segmenter {
                 if (
                     event.target != this.canvas &&
                     !this.contextMenu?.contains(event.target) &&
+                    // new UI: the right-click menu acts on the selection
+                    !event.target.closest?.(".escr-seg-context-menu") &&
                     !this.toolbar?.contains(event.target) &&
                     !(
                         this.newUiEnabled &&
@@ -1860,7 +1883,7 @@ export class Segmenter {
                 // saving reduces away)
                 if (
                     !this.newUiEnabled ||
-                    this.mode !== "masks" ||
+                    !["lines", "masks"].includes(this.mode) ||
                     this.isMoveDrag(event.event)
                 )
                     return;
@@ -1893,10 +1916,35 @@ export class Segmenter {
         }
     }
 
-    /** New UI: the path a line or region is edited by in this mode. */
-    modePath(item) {
-        if (item instanceof SegmenterRegion) return item.polygonPath;
-        return this.mode === "masks" ? item.maskPath : item.baselinePath;
+    /**
+     * New UI: the paths whose points a line or region is edited by: a region's
+     * outline; a line's baseline, and its mask once it can be edited (the line
+     * is selected). The baseline comes first: it wins where both are near.
+     */
+    editPaths(item) {
+        if (item instanceof SegmenterRegion) return [item.polygonPath].filter(Boolean);
+        return [item.baselinePath, item.maskPath].filter(
+            (path) => path && path.visible && !path.locked,
+        );
+    }
+
+    /** New UI: the first point of `paths` within reach of `point`, if any. */
+    pointAt(paths, point) {
+        const tolerance = HANDLE_TOLERANCE / this.getRatio();
+        for (const path of paths) {
+            const hit = path.hitTest(point, { segments: true, tolerance });
+            if (hit && hit.type === "segment") return hit.segment;
+        }
+        return null;
+    }
+
+    /** New UI: the first of `paths` with an edge within reach of `point`. */
+    edgeAt(paths, point) {
+        for (const path of paths) {
+            const location = this.edgeLocation(path, point);
+            if (location) return { path, location };
+        }
+        return null;
     }
 
     /** New UI: the line or region a path belongs to. */
@@ -1935,14 +1983,10 @@ export class Segmenter {
      * nearest).
      */
     pressPoints(item, event) {
-        const path = this.modePath(item);
-        if (!path) return false;
+        const paths = this.editPaths(item);
+        if (!paths.length) return false;
         const ratio = this.getRatio();
-        const hit = path.hitTest(event.point, {
-            segments: true,
-            tolerance: HANDLE_TOLERANCE / ratio,
-        });
-        const segment = hit && hit.type === "segment" ? hit.segment : null;
+        const segment = this.pointAt(paths, event.point);
         const wasSelected = item.selected;
         const notify = () =>
             this.trigger("baseline-editor:selection", { target: item, selection: this.selection });
@@ -1985,11 +2029,11 @@ export class Segmenter {
                 return false;
             }
             // the edge of a selected line or mask: the pen adds a point there
-            const location =
+            const edge =
                 wasSelected &&
                 !(item instanceof SegmenterRegion) &&
-                this.edgeLocation(path, event.point);
-            if (location) return this.pressEdge(item, path, location, notify);
+                this.edgeAt(paths, event.point);
+            if (edge) return this.pressEdge(item, edge.path, edge.location, notify);
             // elsewhere on the item a click selects it; a drag moves nothing
             this.tool.onMouseDrag = null;
             this.tool.onMouseUp = function (upEvent) {
@@ -2133,7 +2177,7 @@ export class Segmenter {
      */
     cursorFor(point, mods) {
         if (this.isDrawing || this.splitting) return "crosshair";
-        if (this.activeTool === "pan") return "grab";
+        if (this.activeTool === "pan" || this.shapesHidden) return "grab";
         if (["cut", "add-lines", "add-regions"].includes(this.activeTool)) return "crosshair";
         if (mods.altKey) {
             return this.hasSelection() || this.selectableAt(point) ? "grab" : "default";
@@ -2146,14 +2190,10 @@ export class Segmenter {
             const cursor = this.regionCursorAt(target, point);
             return cursor === "pointer" ? "default" : cursor;
         }
-        const path = this.mode === "masks" ? target.maskPath : target.baselinePath;
-        if (!path) return "default";
-        const ratio = this.getRatio();
-        if (path.hitTest(point, { segments: true, tolerance: HANDLE_TOLERANCE / ratio })) {
-            return MOVE_POINT_CURSOR;
-        }
-        // near the edge (masks have no stroke for a stroke hit test)
-        if (this.edgeLocation(path, point)) return ADD_POINT_CURSOR;
+        const paths = this.editPaths(target);
+        if (this.pointAt(paths, point)) return MOVE_POINT_CURSOR;
+        // near an edge (masks have no stroke for a stroke hit test)
+        if (this.edgeAt(paths, point)) return ADD_POINT_CURSOR;
         return "default";
     }
 
@@ -2179,22 +2219,27 @@ export class Segmenter {
      * or region keeps the clicks over it.
      */
     hitSelected(point, options) {
-        // the path that takes clicks in this mode: baselines in lines mode, masks
-        // in masks mode (each ignores clicks in the other), region outlines
-        const paths =
+        // the paths that take clicks: region outlines; a line's baseline, then
+        // its mask's points and outline (not its inside: another line lying
+        // over it stays clickable there)
+        const targets =
             this.mode === "regions"
-                ? this.selection.regions.map((r) => r.polygonPath)
-                : this.selection.lines.map((l) =>
-                    this.mode === "masks" ? l.maskPath : l.baselinePath,
-                );
-        for (const path of paths) {
+                ? this.selection.regions.map((r) => [r.polygonPath, options])
+                : this.selection.lines.flatMap((l) => [
+                    [l.baselinePath, options],
+                    [
+                        l.maskPath,
+                        { segments: true, curves: true, tolerance: options.tolerance },
+                    ],
+                ]);
+        for (const [path, pathOptions] of targets) {
             if (!path) continue;
             let interactive = path.isInserted();
             for (let item = path; interactive && item; item = item.parent) {
                 interactive = item.visible && !item.locked;
             }
             if (!interactive) continue;
-            const hit = path.hitTest(point, options);
+            const hit = path.hitTest(point, pathOptions);
             if (hit) return hit;
         }
         return null;
@@ -2258,10 +2303,7 @@ export class Segmenter {
                             );
                         }
                     }
-                    if (
-                        line.maskPath &&
-                        (!this.newUiEnabled || this.mode === "masks")
-                    ) {
+                    if (line.maskPath) {
                         for (let j in line.maskPath.segments) {
                             this.movePointInView(
                                 line.maskPath.segments[j].point,
@@ -2320,6 +2362,12 @@ export class Segmenter {
 
     onMouseDown(event) {
         if (isRightClick(event.event)) return;
+        if (this.newUiEnabled && this.shapesHidden) {
+            // nothing to edit while the shapes are hidden: a drag pans the page
+            this.panCursorUntilUp();
+            if (this.activeTool !== "pan") this.startPan(event.event);
+            return;
+        }
         if (!this.selecting) {
             if (this.newUiEnabled && event.event.altKey) {
                 // Alt-drag moves the selection; with none, the item under the pointer
@@ -2905,11 +2953,14 @@ export class Segmenter {
     }
 
     /**
-     * Whether line masks can be selected and edited: always in the legacy UI;
-     * in the new UI only in masks mode, other modes show them as an overlay.
+     * Whether a line's mask can be selected and edited: always in the legacy
+     * UI. In the new UI masks are an overlay in lines mode, edited with their
+     * line once it is selected (a line with no baseline: by its mask alone).
      */
-    masksEditable() {
-        return !this.newUiEnabled || this.mode === "masks";
+    masksEditable(line) {
+        if (!this.newUiEnabled) return true;
+        if (this.mode !== "lines") return false;
+        return !line || line.selected || !(line.baseline && line.baseline.length);
     }
 
     toggleMasks(force) {
@@ -2933,11 +2984,11 @@ export class Segmenter {
                 if (
                     poly.visible &&
                     this.lines[i].selected &&
-                    this.masksEditable()
+                    this.masksEditable(this.lines[i])
                 )
                     poly.selected = true;
                 // locked items get no mouse events in paper.js
-                poly.locked = !this.masksEditable();
+                poly.locked = !this.masksEditable(this.lines[i]);
             }
         }
     }
@@ -3418,9 +3469,8 @@ export class Segmenter {
             else if (!before.has(item)) item.unselect();
         });
         before.forEach((item) => {
-            const path = item.selected && this.modePath(item);
-            if (!path) return;
-            path.segments.forEach((segment) => {
+            if (!item.selected) return;
+            this.editPaths(item).flatMap((path) => path.segments).forEach((segment) => {
                 if (segment.point.isInside(box)) {
                     if (!this.isPointSelected(segment)) {
                         this.addToSelection(segment);
@@ -3603,8 +3653,8 @@ export class Segmenter {
         );
     }
 
-    splitLinesByPath(path) {
-        this.lines.forEach(
+    splitLinesByPath(path, lines = this.lines) {
+        lines.forEach(
             function (line) {
                 if (line.baseline !== null) {
                     let intersections =
@@ -4125,6 +4175,9 @@ export class Segmenter {
      * @param {String} mode - The name of the mode ("lines", "regions", or "masks")
      */
     setMode(mode) {
+        // new UI: masks are edited in lines mode, with their lines
+        if (this.newUiEnabled && mode === "masks") mode = "lines";
+        if (this.shapesHidden) this.setShapesHidden(false);
         if (this.activeTool !== "pan") {
             // set tool back to select (default), unless in pan tool
             this.setActiveTool("select");
@@ -4162,13 +4215,102 @@ export class Segmenter {
     setOrdering(enabled) {
         if (enabled === true) {
             this.showLineNumbers = true;
-            this.orderingLayer.visible = true;
+            this.orderingLayer.visible = !this.shapesHidden;
             this.orderingLayer.bringToFront();
         } else {
             this.showLineNumbers = false;
             this.orderingLayer.visible = false;
             this.orderingLayer.sendToBack();
         }
+    }
+
+    /**
+     * New UI: hides the lines, masks, regions and line numbers, to see the
+     * image alone (or shows them again). Nothing can be edited meanwhile: the
+     * selection is dropped and a drag pans the page.
+     * @param {Boolean} hidden
+     */
+    setShapesHidden(hidden) {
+        if (hidden === this.shapesHidden || !paper.project) return;
+        if (hidden && this.hasSelection()) {
+            this.purgeSelection();
+            this.trigger("baseline-editor:selection", { target: null, selection: this.selection });
+        }
+        this.shapesHidden = hidden;
+        // the type tooltip of the last line hovered would stay up
+        if (hidden && this.tooltip) this.tooltip.style.display = "none";
+        paper.project.layers.forEach((layer) => {
+            layer.visible = !hidden && (layer !== this.orderingLayer || this.showLineNumbers);
+        });
+        this.setCursor();
+    }
+
+    /**
+     * New UI right click: what the context menu acts on. A line or region
+     * under the pointer that isn't selected becomes the selection; one that is
+     * (or empty page) keeps the selection, so a menu can act on several.
+     * Returns the point clicked (project units), or null for no menu.
+     * @param {MouseEvent} event - the contextmenu event, on the canvas
+     */
+    contextMenuAt(event) {
+        if (
+            !this.newUiEnabled ||
+            !paper.view ||
+            this.disableShortcuts ||
+            this.isDrawing ||
+            this.splitting ||
+            this.shapesHidden
+        )
+            return null;
+        const point = paper.view.getEventPoint(event);
+        const target = this.selectableAt(point, true);
+        if (target && !target.selected) {
+            this.purgeSelection();
+            target.select();
+            this.trigger("baseline-editor:selection", { target, selection: this.selection });
+        }
+        return this.hasSelection() ? point : null;
+    }
+
+    /**
+     * New UI: the spot on `line`'s baseline nearest `point` where it can be
+     * split in two (not at its very ends), or null.
+     */
+    splitLocation(line, point) {
+        if (!line || !line.baselinePath || line.baselinePath.segments.length < 2) return null;
+        const path = line.baselinePath;
+        const location = path.getNearestLocation(point);
+        const margin = 6 / this.getRatio();
+        if (!location || location.offset < margin || location.offset > path.length - margin) {
+            return null;
+        }
+        return location;
+    }
+
+    /**
+     * New UI: splits `line` in two at the spot of its baseline nearest `point`,
+     * baseline and mask, as the cut tool would with a cut that thin there.
+     */
+    splitLineAt(line, point) {
+        const location = this.splitLocation(line, point);
+        if (!location) return;
+        const ratio = this.getRatio();
+        const along = location.tangent.normalize(1 / ratio);
+        const across = location.normal.normalize(12 / ratio);
+        const at = location.point;
+        const cut = new Path({
+            closed: true,
+            insert: false,
+            segments: [
+                at.subtract(along).subtract(across),
+                at.add(along).subtract(across),
+                at.add(along).add(across),
+                at.subtract(along).add(across),
+            ],
+        });
+        this.purgeSelection();
+        this.splitLinesByPath(cut, [line]);
+        this.trigger("baseline-editor:selection", { target: null, selection: this.selection });
     }
 
     /**
