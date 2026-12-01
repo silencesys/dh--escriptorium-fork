@@ -167,9 +167,29 @@ export var AnnoPanel = {
     data() {
         return {
             currentTaxonomy: null,
+            // new UI: the ontology just used, its chip showing it's done
+            doneTaxonomy: null,
         };
     },
     methods: {
+        /**
+         * New UI: an ontology is switched on for one annotation. Once that is
+         * made (or edited, deleted, or its editor cancelled) it switches off;
+         * with `done`, its chip shows a moment that it worked.
+         */
+        finishTaxonomy(done = true) {
+            if (this.legacyModeEnabled || !this.currentTaxonomy) return;
+            const taxo = this.currentTaxonomy;
+            this.disableTaxonomy(taxo);
+            clearTimeout(this.doneTaxonomyTimer);
+            this.doneTaxonomy = done ? taxo.pk : null;
+            if (done) {
+                this.doneTaxonomyTimer = setTimeout(() => {
+                    this.doneTaxonomy = null;
+                }, 1600);
+            }
+        },
+
         toggleTaxonomy(taxo) {
             if (this.currentTaxonomy == taxo) {
                 this.disableTaxonomy(taxo);

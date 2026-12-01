@@ -237,8 +237,8 @@ export default {
                     }
                     break;
                 case "s":
-                    // select tool
-                    if (!this.legacyModeEnabled) {
+                    // select tool (Cmd/Ctrl+S is "save": Editor.vue)
+                    if (!this.legacyModeEnabled && !ctrlKey && !event.metaKey) {
                         this.setActiveTool("select");
                     }
                     break;

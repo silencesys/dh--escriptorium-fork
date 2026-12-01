@@ -193,17 +193,16 @@
                 >
                     <button
                         :id="'anno-taxo-' + taxo.pk"
-                        :style="{
-                            backgroundColor: currentTaxonomy == taxo
-                                ? taxo.marker_detail
-                                : `${taxo.marker_detail}CC`,
-                        }"
+                        :style="{ '--taxo-color': taxo.marker_detail }"
                         :class="{
                             'escr-anno-pill': true,
                             'selected': currentTaxonomy == taxo,
+                            'done': doneTaxonomy === taxo.pk,
                         }"
+                        :aria-pressed="String(currentTaxonomy == taxo)"
                         autocomplete="off"
-                        @click="() => toggleTaxonomy(taxo)"
+                        @mousedown="keepTextSelection"
+                        @click="() => onTaxonomyClick(taxo)"
                     >
                         {{ taxo.abbreviation ? taxo.abbreviation : taxo.name }}
                     </button>
@@ -212,6 +211,12 @@
                     </template>
                 </VDropdown>
             </div>
+            <span
+                v-if="currentTaxonomy"
+                class="escr-anno-hint"
+            >
+                Select text to mark it as {{ currentTaxonomy.name }}
+            </span>
         </div>
         <div
             v-if="legacyModeEnabled || !isRegionsModeEnabled"
@@ -503,9 +508,12 @@ export default {
 
         this.isVKEnabled = this.enabledVKs.indexOf(this.documentId) != -1 || false;
         this.$refs.diplomaticLines.addEventListener("copy", this.handleCopy);
+        // new UI Cmd/Ctrl+S (Editor.vue): save the pending edits now
+        document.addEventListener("escr:save-now", this.saveNow);
     },
 
     beforeDestroy() {
+        document.removeEventListener("escr:save-now", this.saveNow);
         window.removeEventListener("resize", this.recalculatePanelHeight);
         document.removeEventListener("selectionchange", this.markCurrentLine);
         if (this.$refs.diplomaticLines) {
@@ -684,6 +692,7 @@ export default {
                 // updates actual object (annotation is just a copy)
                 annotation.id = newAnno.pk;
                 this.anno.addAnnotation(annotation);
+                this.finishTaxonomy();
             }.bind(this));
 
             this.anno.on("updateAnnotation", function(annotation) {
@@ -693,6 +702,7 @@ export default {
                 let body = this.getAPITextAnnotationBody(annotation, offsets);
                 body.id = annotation.id;
                 this.updateTextAnnotation(body);
+                this.finishTaxonomy();
             }.bind(this));
 
             this.anno.on("selectAnnotation", function(annotation) {
@@ -703,6 +713,11 @@ export default {
 
             this.anno.on("deleteAnnotation", function(annotation) {
                 this.deleteTextAnnotation(annotation.id);
+                this.finishTaxonomy(false);
+            }.bind(this));
+
+            this.anno.on("cancelSelected", function() {
+                this.finishTaxonomy(false);
             }.bind(this));
         },
 
@@ -763,6 +778,11 @@ export default {
         changed() {
             this.$refs.saveNotif.classList.remove("hide");
             this.debouncedSave();
+        },
+
+        /** Saves the pending edits now, not when the delay runs out. */
+        saveNow() {
+            if (this.debouncedSave) this.debouncedSave.flush();
         },
 
         openCopyModal() {
@@ -1280,6 +1300,52 @@ export default {
 
         setThisAnnoTaxonomy(taxo) {
             this.setTextAnnoTaxonomy(taxo);
+        },
+
+        /**
+         * New UI: pressing an ontology's chip with text selected keeps that
+         * selection (the press would drop it) for the click to annotate.
+         */
+        keepTextSelection(event) {
+            this.pendingTextRange = null;
+            const selection = document.getSelection();
+            const container = this.$refs.contentContainer;
+            if (!selection || selection.isCollapsed || !selection.rangeCount || !container) return;
+            const range = selection.getRangeAt(0);
+            if (!container.contains(range.commonAncestorContainer)) return;
+            this.pendingTextRange = range.cloneRange();
+            event.preventDefault();
+        },
+
+        /**
+         * New UI chip click: with text selected, annotate it with this
+         * ontology straight away (its editor opens on the selection); without,
+         * switch the ontology on or off.
+         */
+        onTaxonomyClick(taxo) {
+            const range = this.pendingTextRange;
+            this.pendingTextRange = null;
+            if (!range) {
+                this.toggleTaxonomy(taxo);
+                return;
+            }
+            if (this.currentTaxonomy != taxo) this.toggleTaxonomy(taxo);
+            // once Recogito has taken the ontology's editor, the selection is
+            // handed to it the way a mouse selection is (on mouseup)
+            setTimeout(() => {
+                const container = this.$refs.contentContainer;
+                if (!container || this.currentTaxonomy != taxo) return;
+                const selection = document.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                // paper.js replaces window.MouseEvent: build a native one
+                const mouseUp = document.createEvent("MouseEvent");
+                mouseUp.initMouseEvent(
+                    "mouseup", true, true, window, 1, 0, 0, 0, 0,
+                    false, false, false, false, 0, null,
+                );
+                container.dispatchEvent(mouseUp);
+            }, 0);
         },
 
         setTextAnnoTaxonomy(taxo) {

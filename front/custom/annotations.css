@@ -223,3 +223,95 @@ html:has(#main.escr-vue-enabled) .r6o-editor .r6o-footer .r6o-btn.delete-annotat
     background-color: color-mix(in srgb, var(--alert) 10%, transparent);
     color: var(--alert);
 }
+
+/*
+ * The ontology row above the text or image: one quiet chip per ontology, its
+ * colour a swatch (`--taxo-color`, set by the panel). The active one, which
+ * new annotations are made with, takes a tint of its colour and says so.
+ */
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar {
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+    padding: 8px 12px;
+    background: none;
+    border-bottom: 1px solid var(--divider);
+}
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-group {
+    flex-wrap: wrap;
+    gap: 6px;
+}
+/* typologies apart: a hairline between their groups */
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-group + .escr-anno-group {
+    padding-left: 8px;
+    border-left: 1px solid var(--divider);
+}
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    min-height: 28px;
+    max-height: 28px;
+    padding: 0 10px 0 8px;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    background: var(--background1);
+    color: var(--text1);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 26px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+/* the ontology's colour */
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill::before {
+    content: "";
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--taxo-color, var(--text3));
+}
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill:hover {
+    border-color: var(--background2-darker);
+    background: var(--nav-hover);
+}
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill:focus-visible {
+    box-shadow: 0 0 0 3px var(--primary-focus);
+    outline: none;
+}
+/* active: annotating with it */
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill.selected {
+    border-color: var(--taxo-color, var(--primary));
+    background: color-mix(in srgb, var(--taxo-color, var(--primary)) 16%, var(--background1));
+    box-shadow: inset 0 0 0 1px var(--taxo-color, var(--primary));
+}
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-hint {
+    margin-left: 4px;
+    font-size: 12px;
+    color: var(--text2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+/* just used: the swatch turns into a check a moment, the ontology switched off */
+html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill.done::before {
+    width: 12px;
+    height: 12px;
+    border-radius: 0;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    animation: escr-anno-done 0.25s ease-out;
+}
+@keyframes escr-anno-done {
+    from { transform: scale(0.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html:has(#main.escr-vue-enabled) .escr-annotation-toolbar .escr-anno-pill.done::before {
+        animation: none;
+    }
+}
