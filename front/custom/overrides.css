@@ -125,18 +125,15 @@ html:has(#main.escr-vue-enabled):has(#vue-global-nav > global-navigation[\:is-au
 }
 
 /*
- * Vue pages scroll as a whole. Their frame is the window under the top bar
- * and hides what overflows (vue/index.css), which left long pages and lists
- * grown by "Load more" cut off at the window's foot with no way to reach the
- * rest. Pages that fill the window and scroll inside (Images, Model training)
- * fit it exactly, so they don't scroll.
+ * The projects list grows with the page. <main> is what scrolls (it is the
+ * window under the top bar); the page container inside it is as tall as its
+ * content but hides what overflows. Upstream capped the list at 90vh and let it
+ * scroll inside, but the list here doesn't clip (lists.css), so rows "Load
+ * more" added past the cap overflowed it and were cut off, out of <main>'s
+ * reach. Without the cap the list, and so <main>, take its full height.
+ * (The page itself must not become a scroll container: it never overflows,
+ * and would only swallow the wheel meant for <main>.)
  */
-html:has(#main.escr-vue-enabled) .escr-page-container > .escr-page:not(#editor) {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-}
-/* the projects list grows with the page rather than scrolling in a box of its own */
 html:has(#main.escr-vue-enabled) .escr-projects-list .escr-card-table {
     max-height: none;
 }
