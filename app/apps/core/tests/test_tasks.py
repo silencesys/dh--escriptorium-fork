@@ -4,13 +4,18 @@ from unittest.mock import Mock, patch
 
 from django.conf import settings
 from django.contrib.auth.models import Permission
+from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 
-from core.models import Document, OcrModel
+from core.models import Document, DocumentPart, OcrModel
 from core.tasks import (
     FrontendFeedback,
     align,
+    convert,
     detect_model_architecture,
+    generate_part_thumbnails,
+    lossless_compression,
     qualify_model,
     train,
 )
@@ -240,6 +245,113 @@ class TasksTestCase(CoreFactoryTestCase):
                     parts = apps_mock.get_model.return_value.objects.filter.return_value
                     apps_mock.get_model.return_value.objects.bulk_update.assert_called_with(parts, ["workflow_state"])
                     self.assertEqual(mock_log.output[0][:17], "ERROR:core.tasks:")
+
+
+@override_settings(
+    CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}},
+    THUMBNAIL_ENABLE=True,
+)
+class DeletedPartTasksTestCase(CoreFactoryTestCase):
+    """Tasks which are still queued when their DocumentPart is deleted."""
+    tasks = (
+        (convert, 'convert'),
+        (lossless_compression, 'compress'),
+        (generate_part_thumbnails, 'generate thumbnails for'),
+    )
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def make_deleted_part(self):
+        part = self.factory.make_part()
+        pk = part.pk
+        self.factory.cleanup_registry.remove(part)
+        # the flag is set on commit, and each test runs in a transaction
+        with self.captureOnCommitCallbacks(execute=True):
+            part.delete()
+        return pk
+
+    def assert_skipped_by_flag(self, pk):
+        for task, verb in self.tasks:
+            with self.subTest(task=task.name):
+                # no query at all: the flag answered, not the database
+                with self.assertNumQueries(0), self.assertLogs('core.tasks', level='WARNING') as log:
+                    result = task.run(instance_pk=pk)
+                self.assertIsNone(result)
+                self.assertEqual(
+                    log.output,
+                    [f'WARNING:core.tasks:Trying to {verb} deleted DocumentPart : {pk}'])
+
+    def test_delete_sets_flag(self):
+        part = self.factory.make_part()
+        key = DocumentPart.deleted_flag_key(part.pk)
+        self.factory.cleanup_registry.remove(part)
+        with self.captureOnCommitCallbacks(execute=True):
+            part.delete()
+            # not before the commit: a rolled back delete flags nothing
+            self.assertIsNone(cache.get(key))
+        self.assertTrue(cache.get(key))
+
+    def test_document_delete_sets_flag(self):
+        part = self.factory.make_part()
+        key = DocumentPart.deleted_flag_key(part.pk)
+        self.factory.cleanup_registry.remove(part)
+        with self.captureOnCommitCallbacks(execute=True):
+            part.document.delete()
+        self.assertTrue(cache.get(key))
+
+    def test_queryset_delete_sets_flag(self):
+        part = self.factory.make_part()
+        key = DocumentPart.deleted_flag_key(part.pk)
+        self.factory.cleanup_registry.remove(part)
+        with self.captureOnCommitCallbacks(execute=True):
+            DocumentPart.objects.filter(pk=part.pk).delete()
+        self.assertTrue(cache.get(key))
+
+    def test_new_part_is_not_flagged(self):
+        """A flag which outlived its database does not hide a new part with the same pk."""
+        pk = self.make_deleted_part()
+        key = DocumentPart.deleted_flag_key(pk)
+        self.assertTrue(cache.get(key))
+        self.factory.make_part(pk=pk)
+        self.assertIsNone(cache.get(key))
+
+    def test_queued_tasks_skip_deleted_part(self):
+        self.assert_skipped_by_flag(self.make_deleted_part())
+
+    def test_flagged_part_is_not_processed(self):
+        """The flag alone stops the tasks, even while the part is still there."""
+        part = self.factory.make_part()
+        cache.set(DocumentPart.deleted_flag_key(part.pk), True)
+        with patch.object(DocumentPart, 'convert') as convert_mock, \
+             patch.object(DocumentPart, 'compress') as compress_mock, \
+             patch('core.tasks.get_thumbnailer') as thumbnailer_mock:
+            self.assert_skipped_by_flag(part.pk)
+        convert_mock.assert_not_called()
+        compress_mock.assert_not_called()
+        thumbnailer_mock.assert_not_called()
+
+    def test_deleted_part_skipped_before_quota_check(self):
+        pk = self.make_deleted_part()
+        user = self.factory.make_user()
+        with patch('core.tasks.User.has_free_cpu_minutes', return_value=False), \
+             patch('core.tasks.User.cpu_minutes_limit', return_value=1), \
+             self.settings(DISABLE_QUOTAS=False):
+            for task in (convert, lossless_compression):
+                with self.subTest(task=task.name), self.assertLogs('core.tasks', level='WARNING'):
+                    self.assertIsNone(task.run(instance_pk=pk, user_pk=user.pk))
+
+    def test_unknown_part_without_flag(self):
+        for pk in (999999, None):
+            for task, verb in self.tasks:
+                with self.subTest(task=task.name, pk=pk):
+                    with self.assertLogs('core.tasks', level='WARNING') as log:
+                        self.assertIsNone(task.run(instance_pk=pk))
+                    self.assertEqual(
+                        log.output,
+                        [f'WARNING:core.tasks:Trying to {verb} non-existent DocumentPart : {pk}'])
 
 
 def make_safetensors_file(path, kraken_meta):

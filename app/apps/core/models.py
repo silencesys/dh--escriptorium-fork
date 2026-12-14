@@ -20,12 +20,13 @@ from celery import chain
 from django.conf import settings
 from django.contrib.auth.models import Group
 from django.contrib.postgres.fields import ArrayField
+from django.core.cache import cache
 from django.core.files.uploadedfile import File
 from django.core.validators import FileExtensionValidator
 from django.db import IntegrityError, models, transaction
 from django.db.models import Avg, JSONField, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce, Length
-from django.db.models.signals import post_save, pre_delete
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from django.forms import ValidationError
 from django.utils.functional import cached_property
@@ -1338,6 +1339,10 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
             self.calculate_progress()
         return instance
 
+    @staticmethod
+    def deleted_flag_key(pk):
+        return f"dpd:{pk}"
+
     def delete(self, *args, **kwargs):
         send_event("document", self.document.pk, "part:delete", {"id": self.pk})
         with transaction.atomic():
@@ -2482,6 +2487,22 @@ class TextualWitness(models.Model):
 def delete_thumbnails(sender, instance, using, **kwargs):
     thumbnailer = get_thumbnailer(instance.image)
     thumbnailer.delete()
+
+
+@receiver(post_delete, sender=DocumentPart, dispatch_uid="part_deleted_flag_signal")
+def flag_deleted_part(sender, instance, **kwargs):
+    # Lets tasks which are still queued for this part return without a query.
+    # A signal, so that cascades and queryset deletes are flagged as well.
+    key = DocumentPart.deleted_flag_key(instance.pk)
+    transaction.on_commit(lambda: cache.set(key, True, 86400))
+
+
+@receiver(post_save, sender=DocumentPart, dispatch_uid="part_deleted_flag_reset_signal")
+def unflag_created_part(sender, instance, created, **kwargs):
+    # The flag outlives the database (recreated or restored), so a new part
+    # must not inherit the flag of a former part with the same pk.
+    if created:
+        cache.delete(DocumentPart.deleted_flag_key(instance.pk))
 
 
 class InstanceSettings(SingletonModel):
