@@ -185,12 +185,33 @@ class InvitationTestCase(TestCase):
         self.assertTrue("recipient@test.com" in mail.outbox[0].recipients())
         url = reverse("accept-invitation", kwargs={"token": invitation.token.hex})
         self.assertTrue(url in mail.outbox[0].body)
+        self.assertEqual(mail.outbox[0].reply_to, ["sender@test.com"])
+        self.assertEqual([mimetype for content, mimetype in mail.outbox[0].alternatives],
+                         ["text/html"])
 
         self.assertEqual(invitation.sender, self.sender)
         self.assertEqual(invitation.recipient_email, "recipient@test.com")
         self.assertEqual(invitation.group, self.group)
         self.assertEqual(invitation.workflow_state, Invitation.STATE_SENT)
         self.assertEqual(invitation.group, self.group)
+
+    def test_send_without_valid_sender_email(self):
+        self.client.login(username='sender', password='test')
+        for email in ('', ' ', 'sender'):
+            with self.subTest(email=email):
+                mail.outbox.clear()
+                Invitation.objects.all().delete()
+                User.objects.filter(pk=self.sender.pk).update(email=email)
+
+                self.client.post(reverse('send-invitation'),
+                                 {"recipient_email": "recipient@test.com",
+                                  "recipient_first_name": "john",
+                                  "recipient_last_name": "doe",
+                                  "group": self.group.pk})
+
+                self.assertEqual(len(mail.outbox), 1)
+                self.assertEqual(mail.outbox[0].reply_to, [])
+                self.assertEqual(Invitation.objects.get().workflow_state, Invitation.STATE_SENT)
 
     @override_settings(AUTH_PASSWORD_VALIDATORS=[])
     def test_accept(self):
