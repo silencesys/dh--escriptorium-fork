@@ -595,6 +595,9 @@ class DocumentViewSet(ModelViewSet):
         for doc_import in document.documentimport_set.all():
             doc_import.cancel(revoke_task=False, username=request.user.username)  # We already revoked the Celery task
 
+        if any(report.method == 'core.tasks.align' for report in reports):
+            document.cancel_alignment(revoke_task=False, username=request.user.username)
+
         return Response({
             'status': 'canceled',
             'details': f'Canceled {count} pending/running tasks linked to document {document.name}.'
