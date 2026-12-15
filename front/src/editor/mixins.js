@@ -234,24 +234,38 @@ export var AnnoPanel = {
         },
 
         getAPIAnnotationBody(annotation) {
+            const taxonomyComponents = annotation.taxonomy
+                ? annotation.taxonomy.components
+                : [];
+            const components = annotation.body
+                .filter((e) => e.purpose.startsWith("attribute"))
+                .map((b) => ({
+                    component: taxonomyComponents.find(
+                        (c) => "attribute-" + c.name == b.purpose,
+                    ).pk,
+                    value: b.value,
+                }));
+            // the editor shows the first value of a list as selected,
+            // but only tells us about a changed selection
+            taxonomyComponents.forEach((c) => {
+                if (
+                    c.allowed_values &&
+                    c.allowed_values.length &&
+                    !components.some((value) => value.component == c.pk)
+                ) {
+                    components.push({
+                        component: c.pk,
+                        value: c.allowed_values[0],
+                    });
+                }
+            });
             return {
                 part: this.$store.state.parts.pk,
                 taxonomy: annotation.taxonomy ? annotation.taxonomy.pk : null,
                 comments: [
                     ...annotation.body.filter((e) => e.purpose == "commenting"),
                 ].map((b) => b.value),
-                components: [
-                    ...annotation.body.filter((e) =>
-                        e.purpose.startsWith("attribute"),
-                    ),
-                ].map((b) => {
-                    return {
-                        component: annotation.taxonomy.components.find(
-                            (c) => "attribute-" + c.name == b.purpose,
-                        ).pk,
-                        value: b.value,
-                    };
-                }),
+                components,
             };
         },
     },

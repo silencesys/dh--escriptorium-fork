@@ -1,4 +1,4 @@
-import { BasePanel } from "../../../src/editor/mixins";
+import { AnnoPanel, BasePanel } from "../../../src/editor/mixins";
 
 describe("BasePanel mixin", () => {
     describe("setRatio", () => {
@@ -10,6 +10,44 @@ describe("BasePanel mixin", () => {
             };
             BasePanel.methods.setRatio.call(ctx);
             expect(ctx.ratio).toBe(0.5);
+        });
+    });
+});
+
+describe("AnnoPanel mixin", () => {
+    describe("getAPIAnnotationBody", () => {
+        const taxonomy = {
+            pk: 7,
+            components: [
+                { pk: 1, name: "color", allowed_values: ["red", "blue"] },
+                { pk: 2, name: "size", allowed_values: ["big", "small"] },
+                { pk: 3, name: "note", allowed_values: [] },
+            ],
+        };
+        const getComponents = (body) =>
+            AnnoPanel.methods.getAPIAnnotationBody.call(
+                { $store: { state: { parts: { pk: 5 } } } },
+                { taxonomy, body },
+            ).components;
+
+        it("uses the first value of a list which was not changed", () => {
+            expect(getComponents([])).toEqual([
+                { component: 1, value: "red" },
+                { component: 2, value: "big" },
+            ]);
+        });
+
+        it("keeps the values chosen by the user", () => {
+            expect(
+                getComponents([
+                    { purpose: "attribute-size", value: "small" },
+                    { purpose: "attribute-note", value: "torn" },
+                ]),
+            ).toEqual([
+                { component: 2, value: "small" },
+                { component: 3, value: "torn" },
+                { component: 1, value: "red" },
+            ]);
         });
     });
 });
