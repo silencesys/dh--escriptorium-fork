@@ -116,6 +116,17 @@ class TaskReport(models.Model):
         self.append(message)
         self.save()
 
+    def task_lost(self, message):
+        """
+        The process of the task was killed, so nothing was cleaned up: mark the
+        report as crashed and release the page or the model.
+        """
+        self.error(message)
+        if self.document_part:
+            self.document_part.recover()
+        if self.ocr_model and 'train' in self.method:
+            self.ocr_model.cancel_training(revoke_task=False)
+
     def end(self, extra_links=None):
         self.workflow_state = self.WORKFLOW_STATE_DONE
         self.done_at = datetime.now(timezone.utc)
