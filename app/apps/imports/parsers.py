@@ -4,7 +4,6 @@ import os
 import re
 import time
 import uuid
-import zipfile
 from statistics import mean
 
 import pyvips
@@ -33,7 +32,7 @@ from core.models import (
     get_or_create_doc_type,
 )
 from imports import fetch
-from imports.mets import METSProcessor
+from imports.mets import METSProcessor, open_zip
 from users.consumers import send_event
 from versioning.models import NoChangeException
 
@@ -216,7 +215,7 @@ class ZipParser(ParserDocument):
 
     def validate(self):
         try:
-            with zipfile.ZipFile(self.file) as zfh:
+            with open_zip(self.file) as zfh:
                 if zfh.testzip() is not None:
                     raise ParseError(_("File appears to not be a valid zip."))
                 # for i,finfo in enumerate(zfh.infolist()):
@@ -230,7 +229,7 @@ class ZipParser(ParserDocument):
     @property
     def total(self):
         # TODO: we open the file twice on upload
-        with zipfile.ZipFile(self.file) as zfh:
+        with open_zip(self.file) as zfh:
             return len(self.entries(zfh))
 
     @staticmethod
@@ -253,7 +252,7 @@ class ZipParser(ParserDocument):
             self.report
         ), "A TaskReport instance should be provided while parsing data."
 
-        with zipfile.ZipFile(self.file) as zfh:
+        with open_zip(self.file) as zfh:
             entries = self.entries(zfh)
             total = len(entries)
 
@@ -480,7 +479,7 @@ class METSZipParser(ZipParser, METSBaseParser):
         ), "A TaskReport instance should be provided while parsing data."
 
         # Searching for the METS file in the archive
-        with zipfile.ZipFile(self.file) as archive:
+        with open_zip(self.file) as archive:
             total = len(archive.infolist())
             xml_filenames = [filename for filename in archive.namelist() if os.path.splitext(filename)[1][1:] == "xml"]
 
@@ -514,7 +513,7 @@ class METSZipParser(ZipParser, METSBaseParser):
 
         self.store_document_metadata(metadata)
 
-        with zipfile.ZipFile(self.file) as archive:
+        with open_zip(self.file) as archive:
             info_list = [info.filename for info in archive.infolist()]
 
             for index, mets_page in enumerate(mets_pages):
