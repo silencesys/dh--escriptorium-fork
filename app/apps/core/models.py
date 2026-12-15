@@ -1394,10 +1394,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         return w
 
     def tasks_finished(self):
-        try:
-            return len([t for t in self.workflow if t["status"] != "done"]) == 0
-        except (KeyError, TypeError):
-            return True
+        return not {"pending", "ongoing"}.intersection(self.workflow.values())
 
     def in_queue(self):
         try:
@@ -1714,7 +1711,8 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         chain(*tasks).delay()
 
     def task(self, task_name, commit=True, **kwargs):
-        if not self.tasks_finished():
+        # a new image always has to be converted
+        if task_name != 'convert' and not self.tasks_finished():
             raise AlreadyProcessingException
         tasks = []
 

@@ -16,6 +16,7 @@ from kraken.kraken import SEGMENTATION_DEFAULT_MODEL
 from kraken.tasks import RecognitionTaskModel, SegmentationTaskModel
 
 from core.models import (
+    AlreadyProcessingException,
     AnnotationComponent,
     AnnotationTaxonomy,
     AnnotationType,
@@ -667,6 +668,11 @@ class DocumentProcessFormBase(forms.Form):
 
         return super().clean()
 
+    def check_tasks_finished(self):
+        # before anything is queued, so that a busy page doesn't stop halfway
+        if not all(part.tasks_finished() for part in self.cleaned_data.get('parts')):
+            raise AlreadyProcessingException
+
     def process(self):
         self.task_group = TaskGroup.objects.create(
             task=self.PROCESS_NAME,
@@ -715,6 +721,7 @@ class SegmentForm(BootstrapFormMixin, DocumentProcessFormBase):
         self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user).with_file()
 
     def process(self):
+        self.check_tasks_finished()
         super().process()
         model = self.cleaned_data.get('model')
 
@@ -758,6 +765,7 @@ class TranscribeForm(BootstrapFormMixin, DocumentProcessFormBase):
         )
 
     def process(self):
+        self.check_tasks_finished()
         super().process()
         model = self.cleaned_data.get('model')
         transcription = self.cleaned_data.get('transcription')
