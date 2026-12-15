@@ -37,7 +37,7 @@ from core.models import (
     Transcription,
     VirtualCollection,
 )
-from core.tests.factory import CoreFactoryTestCase
+from core.tests.factory import CoreFactoryTestCase, CoreFactoryTransactionTestCase
 from reporting.models import Download, TaskGroup, TaskReport
 
 
@@ -2643,3 +2643,16 @@ class LineTranscriptionContentCleanupTestCase(CoreFactoryTestCase):
         self.assertEqual(cleanup('<em>a</em> <strong>b</strong> <s>c</s> <u>d</u>'),
                          '<em>a</em> <strong>b</strong> <s>c</s> <u>d</u>')
         self.assertEqual(cleanup('<em class="x">a</em> & b'), '<em>a</em> & b')
+
+
+class ExistingTranscriptionTestCase(CoreFactoryTransactionTestCase):
+    # the failed insert would break the transaction of a normal test case
+    def test_create_returns_the_existing_layer(self):
+        doc = self.factory.make_document()
+        layer = self.factory.make_transcription(document=doc, name='layer')
+        self.factory.make_transcription(document=self.factory.make_document(), name='layer')
+        self.client.force_login(doc.owner)
+        resp = self.client.post(reverse('api:transcription-list', kwargs={'document_pk': doc.pk}),
+                                {'name': 'layer'})
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.json()['pk'], layer.pk)
