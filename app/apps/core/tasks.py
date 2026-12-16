@@ -1,3 +1,4 @@
+import filecmp
 import logging
 import os
 import os.path
@@ -412,6 +413,25 @@ def restore_base_model_file(model, file_name, load):
     switch_model_file(model, file_name, ext)
 
 
+def delete_untrained_model(model, error=None):
+    """
+    Delete a model which was only created for a training that failed.
+
+    This is a model without a file, or an unchanged copy of its parent. Any other model
+    existed before the training (see the option to overwrite it) and must be kept.
+    After an unexpected error, finished epochs are kept, too, and the task may be retried.
+    """
+    if error and (model.versions or isinstance(error, MemoryError)):
+        return
+    if model.file:
+        parent = model.parent
+        if not (parent and parent.file and os.path.exists(parent.file.path) and os.path.exists(model.file.path)
+                and parent.file.path != model.file.path
+                and filecmp.cmp(parent.file.path, model.file.path, shallow=False)):
+            return
+    model.delete()
+
+
 def make_checkpoint_callback(model_dir):
     return ModelCheckpoint(dirpath=model_dir,
                            filename='checkpoint_epoch={epoch}',
@@ -611,7 +631,7 @@ def segtrain(model_pk=None, part_pks=[], document_pk=None, task_group_pk=None, u
         })
         user.notify(_("The model did not converge, probably because of lack of data."),
                     id="training-warning", level='warning')
-        model.delete()
+        delete_untrained_model(model)
 
     except Exception as e:
         send_event('document', document_pk, "training:error", {
@@ -620,6 +640,7 @@ def segtrain(model_pk=None, part_pks=[], document_pk=None, task_group_pk=None, u
         if user:
             user.notify(_("Something went wrong during the segmenter training process!"),
                         id="training-error", level='danger')
+        delete_untrained_model(model, error=e)
         logger.exception(e)
         raise e
     else:
@@ -631,7 +652,7 @@ def segtrain(model_pk=None, part_pks=[], document_pk=None, task_group_pk=None, u
                         id="training-success",
                         level='success')
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
 
@@ -1005,7 +1026,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
         })
         user.notify(_("The model did not converge, probably because of lack of data."),
                     id="training-warning", level='warning')
-        model.delete()
+        delete_untrained_model(model)
 
     except NotEnoughTrainingData as e:
         send_event('document', document.pk, "training:error", {
@@ -1013,6 +1034,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
         })
         if user:
             user.notify(e.message(), id="training-error", level='danger')
+        delete_untrained_model(model)
 
     except Exception as e:
         send_event('document', document.pk, "training:error", {
@@ -1021,6 +1043,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
         if user:
             user.notify(_("Something went wrong during the training process!"),
                         id="training-error", level='danger')
+        delete_untrained_model(model, error=e)
         logger.exception(e)
     else:
         model.file_size = model.file.size
@@ -1031,7 +1054,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
                         id="training-success",
                         level='success')
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
 
@@ -1340,13 +1363,14 @@ def train_from_collection(collection_pk=None, model_pk=None, task_group_pk=None,
                 id="training-warning",
                 level="warning",
             )
-        model.delete()
+        delete_untrained_model(model)
     except NotEnoughTrainingData as e:
         send_event(
             "collection", collection_pk, "training:error", {"id": model.pk}
         )
         if user:
             user.notify(e.message(), id="training-error", level="danger")
+        delete_untrained_model(model)
     except Exception as e:
         send_event(
             "collection",
@@ -1362,6 +1386,7 @@ def train_from_collection(collection_pk=None, model_pk=None, task_group_pk=None,
                 id="training-error",
                 level="danger",
             )
+        delete_untrained_model(model, error=e)
         raise e
     else:
         model.file_size = model.file.size
@@ -1369,7 +1394,7 @@ def train_from_collection(collection_pk=None, model_pk=None, task_group_pk=None,
         if user:
             user.notify(_("Training finished!"), id="training-success", level="success")
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
         send_event(
@@ -1471,7 +1496,7 @@ def segtrain_from_collection(collection_pk=None, model_pk=None, task_group_pk=No
                 id="training-warning",
                 level="warning",
             )
-        model.delete()
+        delete_untrained_model(model)
     except Exception as e:
         send_event(
             "collection",
@@ -1487,6 +1512,7 @@ def segtrain_from_collection(collection_pk=None, model_pk=None, task_group_pk=No
                 id="training-error",
                 level="danger",
             )
+        delete_untrained_model(model, error=e)
         raise e
     else:
         model.file_size = model.file.size
@@ -1494,7 +1520,7 @@ def segtrain_from_collection(collection_pk=None, model_pk=None, task_group_pk=No
         if user:
             user.notify(_("Training finished!"), id="training-success", level="success")
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
         send_event(
