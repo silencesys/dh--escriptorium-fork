@@ -85,6 +85,7 @@ from api.serializers import (
     VirtualCollectionItemSerializer,
     VirtualCollectionSerializer,
 )
+from core.annotations import join_text_annotations
 from core.merger import MAX_MERGE_SIZE, merge_lines
 from core.models import (
     AlreadyProcessingException,
@@ -1597,6 +1598,7 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
 
         merged_line_json = merge_lines(lines)
         created_json = self._bulk_create_helper([merged_line_json])
+        join_text_annotations(created_json[0]['pk'], merged_line_json['transcriptions'])
         for line in lines:
             line.delete()
 

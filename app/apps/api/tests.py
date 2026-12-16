@@ -1202,7 +1202,8 @@ class LineViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk, 'part_pk': self.part.pk})
         # +1 over the unscoped version: the queryset now runs the document
         # permission check instead of deleting straight off Line.objects
-        with self.assertNumQueries(11):
+        # +4: transaction, look for text annotations of the deleted lines
+        with self.assertNumQueries(15):
             resp = self.client.post(uri, {'lines': [self.line.pk]},
                                     content_type='application/json')
         self.assertEqual(Line.objects.count(), 2)

@@ -40,7 +40,7 @@ from kraken.containers import BaselineLine, Segmentation
 from kraken.tasks import RecognitionTaskModel, SegmentationTaskModel
 # isort: on
 from kraken.lib.segmentation import calculate_polygonal_environment
-from ordered_model.models import OrderedModel, OrderedModelManager
+from ordered_model.models import OrderedModel, OrderedModelManager, OrderedModelQuerySet
 from PIL import Image
 from shapely import affinity
 from shapely.geometry import LineString, Polygon
@@ -49,7 +49,11 @@ from sklearn import preprocessing
 from sklearn.cluster import DBSCAN
 from solo.models import SingletonModel
 
-from core.annotations import move_text_annotations, utf16_length
+from core.annotations import (
+    move_text_annotations,
+    shorten_text_annotations,
+    utf16_length,
+)
 from core.baseline import remove_duplicate_points
 from core.tasks import (
     align,
@@ -2017,7 +2021,15 @@ class Block(ExportModelOperationsMixin("Block"), OrderedModel, CascadeUpdate, mo
         return super().save(*args, **kwargs)
 
 
-class LineManager(OrderedModelManager):
+class LineQuerySet(OrderedModelQuerySet):
+    def delete(self):
+        """Also shortens the text annotations which start or end in these lines."""
+        with transaction.atomic():
+            shorten_text_annotations(self.values_list('pk', flat=True))
+            return super().delete()
+
+
+class LineManager(OrderedModelManager.from_queryset(LineQuerySet)):
     def prefetch_transcription(self, transcription):
         return (self.get_queryset().order_by('order')
                 .prefetch_related(
@@ -2109,6 +2121,12 @@ class Line(CascadeUpdate, OrderedModel):
             self.make_external_id()
         self.baseline = remove_duplicate_points(self.baseline)
         return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Also shortens the text annotations which start or end in this line."""
+        with transaction.atomic():
+            shorten_text_annotations([self.pk])
+            return super().delete(*args, **kwargs)
 
 
 class ProtectedObjectException(Exception):

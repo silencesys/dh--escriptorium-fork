@@ -467,8 +467,12 @@ export default {
         }.bind(this), 10000);
         this.unsubscribeActions = this.$store.subscribeAction({
             after: ({ type }) => {
-                // an edit in the line dialog
-                if (type === "transcriptions/updateContent") this.reloadAnnotations();
+                // an edit in the line dialog, joined or deleted lines
+                if ([
+                    "transcriptions/updateContent",
+                    "lines/merge",
+                    "lines/bulkDelete",
+                ].includes(type)) this.reloadAnnotations();
             },
         });
     },
@@ -537,15 +541,15 @@ export default {
         getAPITextAnnotationBody(annotation, offsets) {
             var body = this.getAPIAnnotationBody(annotation);
             let total = 0;
-            for(let i=0; i<this.$refs.diploLineComponents.length; i++) {
-                let currentLine = this.$refs.diploLineComponents[i];
-                let content = currentLine.getEl().textContent;
+            // in the order of the text: the components keep the order of their creation
+            for (const el of this.$refs.diplomaticLines.children) {
+                let content = el.textContent;
                 if (!body.start_line && total+content.length > offsets.start) {
-                    body.start_line = currentLine.line.pk;
+                    body.start_line = Number(el.dataset.linePk);
                     body.start_offset = offsets.start - total;
                 }
                 if (!body.end_line && total+content.length >= offsets.end) {
-                    body.end_line = currentLine.line.pk;
+                    body.end_line = Number(el.dataset.linePk);
                     body.end_offset = offsets.end - total;
                 }
                 if(body.start_line && body.end_line) break;
@@ -593,6 +597,20 @@ export default {
             });
         },
 
+        /**
+         * The position in the text of this panel. The one of the server is wrong as long
+         * as the lines here don't have its order, as after joining lines.
+         */
+        getTextPosition(line, offset) {
+            let position = 0;
+            for (const el of this.$refs.diplomaticLines.children) {
+                const length = el.textContent.length;
+                if (el.dataset.linePk == line) return position + Math.min(offset, length);
+                position += length;
+            }
+            return null;
+        },
+
         async loadAnnotations() {
             if (
                 this.legacyModeEnabled &&
@@ -608,6 +626,13 @@ export default {
                     (e) => e.pk == annotation.taxonomy
                 );
                 if (!this.isRegionsModeEnabled) {
+                    const start = this.getTextPosition(
+                        annotation.start_line, annotation.start_offset,
+                    );
+                    const end = this.getTextPosition(annotation.end_line, annotation.end_offset);
+                    if (start !== null && end !== null) {
+                        data.target.selector = { type: "TextPositionSelector", start, end };
+                    }
                     this.anno.addAnnotation(data);
                 }
             }.bind(this));
@@ -1006,6 +1031,10 @@ export default {
                 for (let annotation of this.allTextAnnotations) {
                     // without a highlight from the start, nothing was erased
                     if (!this.shownAnnotations.has(annotation.pk)) continue;
+                    // its line was joined or deleted, the server has taken care of it
+                    if (!this.$refs.diplomaticLines.querySelector(
+                        `[data-line-pk="${annotation.start_line}"]`,
+                    )) continue;
                     let annoEl = document.querySelector('.r6o-annotation[data-id="'+annotation.pk+'"]');
                     if (annoEl === null) this.deleteTextAnnotation(annotation.pk);
                 }
