@@ -402,6 +402,7 @@ export default Vue.extend({
             colorMode: "color", //  color - binary - grayscale
             undoManager: new UndoManager(),
             isWorking: false,
+            pendingSave: Promise.resolve(),
             autoOrder: userProfile.get("autoOrder", true),
             toolbarDetached: false,
             toolbarDragging: false,
@@ -721,7 +722,7 @@ export default Vue.extend({
                     "baseline-editor:delete",
                     function (ev) {
                         let data = ev.detail;
-                        this.bulkDelete(data);
+                        this.trackSave(this.pendingSave.then(() => this.bulkDelete(data)));
                         this.pushHistory(
                             function () {
                                 this.bulkCreate(data, true);
@@ -792,8 +793,10 @@ export default Vue.extend({
                   data.regions.filter((l) => l.context.pk !== null)) ||
                 [],
                         };
-                        this.bulkCreate(toCreate, false);
-                        this.bulkUpdate(toUpdate);
+                        this.trackSave(
+                            this.bulkCreate(toCreate, false),
+                            this.bulkUpdate(toUpdate),
+                        );
                         this.pushHistory(
                             function () {
                                 // undo
@@ -862,6 +865,13 @@ export default Vue.extend({
             this.autoOrder = !this.autoOrder;
             this.$store.commit("lines/setAutoOrdering", this.autoOrder);
             userProfile.set("autoOrder", this.autoOrder);
+        },
+
+        /**
+         * Remember running saves: deleting or joining lines has to wait for them.
+         */
+        trackSave(...saves) {
+            this.pendingSave = Promise.all([this.pendingSave, ...saves]);
         },
 
         pushHistory(undo, redo) {
@@ -1147,6 +1157,8 @@ export default Vue.extend({
         },
 
         async merge(data) {
+            // the server must know the latest shape of the lines
+            await this.pendingSave;
             const { createdLine, deletedPKs, deletedLines } =
         await this.$store.dispatch(
             "lines/merge", {

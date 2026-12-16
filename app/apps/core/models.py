@@ -1750,6 +1750,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         lines = list(self.lines.filter(baseline__isnull=False))
         to_calc = [line for line in lines if (only and line.pk in only) or (only is None)]
 
+        updated = []
         for line in to_calc:
             context = [line_.baseline for line_ in lines if line_.pk != line.pk]
             if line.block:
@@ -1772,9 +1773,12 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
                     line.mask = approximate_polygon(np.array(mask[0]), 2).tolist()
                 else:
                     line.mask = mask[0]
-                line.save()
+                # the line may have changed or have been deleted in the meantime:
+                # line.save() would undo the change or create the line again
+                if self.lines.filter(pk=line.pk).update(mask=line.mask):
+                    updated.append(line)
 
-        return to_calc
+        return updated
 
     def rotate(self, angle, user=None):
         """

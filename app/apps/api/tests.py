@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -1202,7 +1204,8 @@ class LineViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk, 'part_pk': self.part.pk})
         # +1 over the unscoped version: the queryset now runs the document
         # permission check instead of deleting straight off Line.objects
-        with self.assertNumQueries(11):
+        # +4: transaction and lock of the part
+        with self.assertNumQueries(15):
             resp = self.client.post(uri, {'lines': [self.line.pk]},
                                     content_type='application/json')
         self.assertEqual(Line.objects.count(), 2)
@@ -1212,7 +1215,8 @@ class LineViewSetTestCase(CoreFactoryTestCase):
         self.client.force_login(self.user)
         uri = reverse('api:line-bulk-update',
                       kwargs={'document_pk': self.part.document.pk, 'part_pk': self.part.pk})
-        with self.assertNumQueries(23):
+        # +4: transaction and lock of the part
+        with self.assertNumQueries(27):
             resp = self.client.put(uri, {'lines': [
                 {'pk': self.line.pk,
                  'mask': [[60, 40], [60, 50], [90, 50], [90, 40]],
@@ -2071,6 +2075,22 @@ class PkScopingTestCase(CoreFactoryTestCase):
         self.assertEqual(resp.status_code, 404, resp.content)
         self.assertTrue(Line.objects.filter(pk=self.other_line.pk).exists())
         self.assertNotIn(b'other content', resp.content)
+
+    def test_changes_of_lines_wait_for_each_other(self):
+        # otherwise saving a line which was just deleted or merged creates it again
+        for name, method, payload in (
+                ('api:line-bulk-update', 'put', lambda pks: [{'pk': pk, 'mask': None} for pk in pks]),
+                ('api:line-merge', 'post', list),
+                ('api:line-bulk-delete', 'post', list)):
+            with self.subTest(name):
+                pks = [Line.objects.create(document_part=self.mine, baseline=[[0, i], [9, i]]).pk for i in range(2)]
+                with CaptureQueriesContext(connection) as queries:
+                    resp = self.call(name, {'lines': payload(pks)}, method=method)
+                self.assertEqual(resp.status_code, 200, resp.content)
+                queries = [query['sql'] for query in queries]
+                lock = next(i for i, sql in enumerate(queries) if 'FOR UPDATE' in sql)
+                lines = next(i for i, sql in enumerate(queries) if 'FROM "core_line"' in sql)
+                self.assertLess(lock, lines)
 
     def test_line_move_is_scoped_to_the_part(self):
         resp = self.call('api:line-move',

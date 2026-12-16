@@ -151,6 +151,30 @@ describe("SegPanel save failures", () => {
         });
     });
 
+    describe("merge", () => {
+        it("waits until the lines are saved", async () => {
+            let saved;
+            const ctx = makeContext({
+                dispatch: jest.fn().mockRejectedValue(new Error("stop here")),
+            });
+            ctx.pendingSave = Promise.resolve();
+            const line = { context: { pk: null } };
+            SegPanel.methods.trackSave.call(ctx, new Promise((resolve) => (saved = resolve)));
+            SegPanel.methods.trackSave.call(ctx, Promise.resolve());
+
+            const merge = SegPanel.methods.merge.call(ctx, { lines: [line] });
+            await new Promise((resolve) => setTimeout(resolve));
+            expect(ctx.$store.dispatch).not.toHaveBeenCalled();
+
+            line.context.pk = 5; // was created now
+            saved();
+            await expect(merge).rejects.toThrow("stop here");
+            expect(ctx.$store.dispatch.mock.calls[0]).toEqual([
+                "lines/merge", { pks: [5], transcription: 1 },
+            ]);
+        });
+    });
+
     describe("deleteRegion", () => {
         it("removes the region from the canvas once the delete succeeds", async () => {
             const segRegion = { context: { pk: 3 }, remove: jest.fn() };
