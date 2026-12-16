@@ -33,4 +33,43 @@ describe("DiploLine", () => {
         await mount(5);
         expect($parent.sortLineElements).toHaveBeenCalled();
     });
+
+    describe("line.currentTrans watcher", () => {
+        const { methods, watch } = DiploLine.options;
+        const update = (n, o) => {
+            const el = document.createElement("div");
+            el.innerHTML = 'a <span class="r6o-annotation">word</span>';
+            const recalculateAnnotationSelectors = jest.fn();
+            watch["line.currentTrans"].call(
+                {
+                    getEl: () => el,
+                    setElContent: methods.setElContent,
+                    $nextTick: (fn) => fn(),
+                    $parent: { recalculateAnnotationSelectors },
+                },
+                n,
+                o,
+            );
+            return { el, recalculateAnnotationSelectors };
+        };
+
+        it("keeps the annotations and updates their positions after an edit", () => {
+            const { el, recalculateAnnotationSelectors } = update(
+                { transcription: 1, content: "one word" },
+                { transcription: 1, content: "a word" },
+            );
+            expect(el.textContent).toBe("one word");
+            expect(el.querySelector(".r6o-annotation").textContent).toBe("word");
+            expect(recalculateAnnotationSelectors).toHaveBeenCalled();
+        });
+
+        it("removes the annotations of the previous transcription layer", () => {
+            const { el, recalculateAnnotationSelectors } = update(
+                { transcription: 2, content: "a word" },
+                { transcription: 1, content: "a word" },
+            );
+            expect(el.innerHTML).toBe("a word");
+            expect(recalculateAnnotationSelectors).not.toHaveBeenCalled();
+        });
+    });
 });

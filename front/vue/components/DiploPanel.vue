@@ -458,6 +458,8 @@ export default {
     },
 
     created() {
+        // pks of the annotations which have been highlighted in the text
+        this.shownAnnotations = new Set();
         // vue.js quirck, have to dynamically create the event handler
         // call save every 10 seconds after last change
         this.debouncedSave = debounce(function() {
@@ -602,6 +604,7 @@ export default {
                     this.anno.addAnnotation(data);
                 }
             }.bind(this));
+            this.shownAnnotations = new Set(this.anno.getAnnotations().map((a) => a.id));
         },
         textAnnoFormatter (annotation) {
             const anno = annotation.underlying;
@@ -676,9 +679,12 @@ export default {
                 let body = this.getAPITextAnnotationBody(annotation, offsets);
                 body.transcription = this.selectedTranscription;
                 const newAnno = await this.createTextAnnotation(body);
+                // replace the annotation which recogito has added with a temporary id
+                this.anno.removeAnnotation(annotation);
                 // updates actual object (annotation is just a copy)
                 annotation.id = newAnno.pk;
                 this.anno.addAnnotation(annotation);
+                this.shownAnnotations.add(newAnno.pk);
             }.bind(this));
 
             this.anno.on("updateAnnotation", function(annotation) {
@@ -732,7 +738,8 @@ export default {
 
                 let range = document.createRange();
                 range.setStart(annoEls[0], 0);
-                range.setEnd(annoEls[annoEls.length-1], 1);
+                const lastEl = annoEls[annoEls.length-1];
+                range.setEnd(lastEl, lastEl.childNodes.length);
                 let rangeBefore = document.createRange();
                 rangeBefore.setStart(this.$refs.contentContainer, 0);
                 rangeBefore.setEnd(range.startContainer, range.startOffset);
@@ -954,6 +961,8 @@ export default {
             if (!this.isRegionsModeEnabled) {
                 // check if some annotations were completely deleted by the erasing the text
                 for (let annotation of this.allTextAnnotations) {
+                    // without a highlight from the start, nothing was erased
+                    if (!this.shownAnnotations.has(annotation.pk)) continue;
                     let annoEl = document.querySelector('.r6o-annotation[data-id="'+annotation.pk+'"]');
                     if (annoEl === null) this.deleteTextAnnotation(annotation.pk);
                 }
