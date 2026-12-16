@@ -84,6 +84,8 @@ def merge_transcriptions(ordered_lines: List[Line]) -> List[Dict[str, Any]]:
     if rtl:
         ordered_lines = list(reversed(ordered_lines))
 
+    separator = doc.main_script.blank_char if doc.main_script else ' '
+
     transcriptions = doc.transcriptions.all()
     prefetch_related_objects(ordered_lines, 'transcriptions')
 
@@ -95,7 +97,7 @@ def merge_transcriptions(ordered_lines: List[Line]) -> List[Dict[str, Any]]:
     for transcription in transcriptions:
         line_transcriptions = [get_line_transcription(line, transcription) for line in ordered_lines]  # type:ignore PyLance doesn't find the transcriptions related property
         actual = [t.content for t in line_transcriptions if t is not None]
-        joined_content = doc.main_script and doc.main_script.blank_char.join(actual) or ' '
+        joined_content = separator.join(actual)
 
         json = dict(transcription=transcription.pk, content=joined_content, )
         result.append(json)

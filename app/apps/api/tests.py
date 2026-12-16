@@ -32,6 +32,7 @@ from core.models import (
     OcrModel,
     Project,
     ProjectTag,
+    Script,
     TextAnnotation,
     TextualWitness,
     Transcription,
@@ -1273,6 +1274,29 @@ class LineViewSetTestCase(CoreFactoryTestCase):
         self.assertIsNone(Line.objects.filter(pk=self.line.pk).first())
         self.assertIsNone(Line.objects.filter(pk=self.orphan.pk).first())
         self.assertIsNotNone(Line.objects.filter(pk=self.line2.pk).first())
+
+    def test_merge_joins_the_text_of_all_layers(self):
+        self.client.force_login(self.user)
+        document = self.part.document
+        layers = [Transcription.objects.create(document=document, name=name) for name in ('a', 'b', 'empty')]
+        for script, expected in ((None, 'one two'),
+                                 (Script.objects.create(name='spaces', blank_char=' '), 'one two'),
+                                 (Script.objects.create(name='no spaces', blank_char=''), 'onetwo')):
+            with self.subTest(script=script):
+                document.main_script = script
+                document.save()
+                lines = [Line.objects.create(document_part=self.part, baseline=baseline)
+                         for baseline in ([[0, 0], [10, 0]], [[20, 0], [30, 0]])]
+                for layer in layers[:2]:
+                    for line, content in zip(lines, ('one', 'two')):
+                        line.transcriptions.create(transcription=layer, content=content)
+                resp = self.client.post(
+                    reverse('api:line-merge', kwargs={'document_pk': document.pk, 'part_pk': self.part.pk}),
+                    {'lines': [line.pk for line in lines]}, content_type='application/json')
+                self.assertEqual(resp.status_code, 200, resp.content)
+                created = Line.objects.get(pk=resp.json()['lines']['created']['pk'])
+                contents = dict(created.transcriptions.values_list('transcription__name', 'content'))
+                self.assertEqual([contents[layer.name] for layer in layers], [expected, expected, ''])
 
     def test_merge_empty_list_returns_400(self):
         self.client.force_login(self.user)
