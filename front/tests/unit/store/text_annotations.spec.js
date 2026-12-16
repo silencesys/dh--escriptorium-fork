@@ -33,4 +33,17 @@ describe("text annotations store", () => {
         expect(await actions.fetch({ commit, rootState })).toEqual([]);
         expect(state.all).toEqual([]);
     });
+
+    it("updates an annotation on its own page", async () => {
+        api.updateTextAnnotation.mockResolvedValue({ data: {} });
+        rootState.parts.pk = 2;
+        await actions.update({ rootState }, { id: 7, part: 1 });
+        expect(api.updateTextAnnotation.mock.calls[0].slice(0, 3)).toEqual([1, 1, 7]);
+    });
+
+    it("forgets an annotation which the server has already deleted", async () => {
+        api.deleteTextAnnotation.mockRejectedValue({ response: { status: 404 } });
+        await actions.delete({ commit, rootState }, 2);
+        expect(state.all.map((a) => a.pk)).toEqual([1, 3]);
+    });
 });

@@ -1686,6 +1686,20 @@ class LineTranscriptionViewSet(DocumentPermissionMixin, ModelViewSet):
 
         return Response({'status': 'ok', 'lines': serializer.data}, status=200)
 
+    @extend_schema(
+        request=inline_serializer(
+            name='BulkUpdateLineTranscriptionsRequest',
+            fields={
+                'lines': LineTranscriptionSerializer(many=True),
+                'keep_annotations': ListField(child=IntegerField(), required=False),
+            },
+        ),
+        responses=LineTranscriptionSerializer(many=True),
+        description="Update several line transcriptions of the part. The text annotations "
+                    "of a line follow its text, and those whose text is erased are deleted. "
+                    "`keep_annotations` lists the pks of text annotations which are left "
+                    "alone, for a client which saves their new positions itself.",
+    )
     @action(detail=False, methods=['PUT'])
     def bulk_update(self, request, document_pk=None, part_pk=None, pk=None):
         lines = request.data.get('lines')
@@ -1693,12 +1707,18 @@ class LineTranscriptionViewSet(DocumentPermissionMixin, ModelViewSet):
                                                   for line in lines):
             return Response({'lines': ['A list of objects, each with a "pk", is required.']},
                             status=status.HTTP_400_BAD_REQUEST)
+        keep_annotations = request.data.get('keep_annotations', [])
+        if not isinstance(keep_annotations, list) or not all(
+                type(pk) is int for pk in keep_annotations):
+            return Response({'keep_annotations': ['A list of pks is required.']},
+                            status=status.HTTP_400_BAD_REQUEST)
+        context = {**self.get_serializer_context(), 'keep_annotations': keep_annotations}
         response = []
         errors = []
         for line in lines:
             # scoped to the part in the URL
             lt = get_object_or_404(self.get_queryset(), pk=line["pk"])
-            serializer = self.get_serializer(lt, data=line, partial=True)
+            serializer = self.get_serializer(lt, data=line, partial=True, context=context)
 
             if serializer.is_valid():
                 try:

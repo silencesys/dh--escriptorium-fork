@@ -12,26 +12,31 @@ const annotated = (el) =>
 
 describe("setLineText", () => {
     it.each([
-        ["nothing", "The [quick] fox", "The quick fox", ["quick"], false],
-        ["an insertion before", "The [quick] fox", "The very quick fox", ["quick"], true],
-        ["a deletion before", "La bi[b]lioteca", "La bblioteca", ["b"], true],
-        ["a deletion after", "La bi[b]lioteca", "La bibioteca", ["b"], true],
-        ["changes on both sides", "The [quick] fox", "the quick box", ["quick"], true],
-        ["a change inside", "The [quick] fox", "The quack fox", ["quack"], true],
-        ["a new first character", "The [quick] fox", "The Quick fox", ["Quick"], true],
-        ["a deletion across the end", "The [quick] fox", "The quifox", ["qui"], true],
-        ["the deletion of the text", "The [quick] fox", "The  fox", [], true],
-        ["a change next to nested ones", "[a [b] c] d", "a b c e", ["a b c", "b"], true],
-    ])("keeps annotations after %s", (_name, html, content, expected, changed) => {
+        ["nothing", "The [quick] fox", "The quick fox", ["quick"]],
+        ["an insertion before", "The [quick] fox", "The very quick fox", ["quick"]],
+        ["a deletion before", "La bi[b]lioteca", "La bblioteca", ["b"]],
+        ["a deletion after", "La bi[b]lioteca", "La bibioteca", ["b"]],
+        ["changes on both sides", "The [quick] fox", "the quick box", ["quick"]],
+        ["a change inside", "The [quick] fox", "The quack fox", ["quack"]],
+        ["a new first character", "The [quick] fox", "The Quick fox", ["Quick"]],
+        ["a deletion across the end", "The [quick] fox", "The quifox", ["qui"]],
+        ["the deletion of the text", "The [quick] fox", "The  fox", []],
+        ["a change next to nested ones", "[a [b] c] d", "a b c e", ["a b c", "b"]],
+        ["an insertion at the end", "The quick [fox]", "The quick fox jumps", ["fox"]],
+        ["an insertion at the start", "[quick] fox", "A quick fox", ["quick"]],
+        ["an insertion between two", "[a][b]", "a-b", ["a", "b"]],
+        ["an insertion before a nested one", "[a [b] c]", "a xb c", ["a xb c", "b"]],
+        ["an insertion after a nested one", "[a [b] c]", "a bx c", ["a bx c", "b"]],
+    ])("keeps annotations after %s", (_name, html, content, expected) => {
         const el = line(html);
-        expect(setLineText(el, content)).toBe(changed);
+        setLineText(el, content);
         expect(el.textContent).toBe(content);
         expect(annotated(el)).toEqual(expected);
     });
 
     it("sets the text of a line without annotations", () => {
         const el = line("");
-        expect(setLineText(el, "a <b> c")).toBe(false);
+        setLineText(el, "a <b> c");
         expect(el.textContent).toBe("a <b> c");
     });
 });

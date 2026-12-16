@@ -802,6 +802,14 @@ class LineTranscriptionSerializer(serializers.ModelSerializer):
     def validate_content(self, content):
         return self.cleanup(content)
 
+    def update(self, instance, validated_data):
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        # the edit of a user: the annotations of erased text are deleted
+        instance.save(delete_erased_annotations=True,
+                      keep_annotations=self.context.get('keep_annotations', ()))
+        return instance
+
 
 class CopyTranscriptionSerializer(serializers.Serializer):
     """

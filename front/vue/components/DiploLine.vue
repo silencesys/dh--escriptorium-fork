@@ -63,9 +63,7 @@ export default Vue.extend({
         },
         setElContent(content) {
             let line = this.getEl();
-            if (line && setLineText(line, content)) {
-                this.$nextTick(() => this.$parent.recalculateAnnotationSelectors());
-            }
+            if (line) setLineText(line, content);
         },
         getRegion() {
             return this.$store.state.regions.all.findIndex((r) => r.pk == this.line.region);

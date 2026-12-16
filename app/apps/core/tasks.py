@@ -1243,12 +1243,14 @@ def replace_line_transcriptions_text(
 
         # Once we have 1000 line transcriptions to update, we do it and clear the list
         if len(updated) >= 1000:
-            LineTranscription.objects.bulk_update(updated, fields=['content'])
+            LineTranscription.objects.bulk_update(
+                updated, fields=['content'], delete_erased_annotations=True)
             updated = []
 
     # We don't forget to update the remaining line transcriptions
     if updated:
-        LineTranscription.objects.bulk_update(updated, fields=['content'])
+        LineTranscription.objects.bulk_update(
+            updated, fields=['content'], delete_erased_annotations=True)
 
     # Alert the user
     if total and errors == total:

@@ -75,7 +75,7 @@ export const actions = {
     async update({ rootState }, annotation) {
         const resp = await api.updateTextAnnotation(
             rootState.document.id,
-            rootState.parts.pk,
+            annotation.part, // the page may have changed since the edit
             annotation.id,
             annotation,
         );
@@ -84,11 +84,16 @@ export const actions = {
     },
 
     async delete({ commit, rootState }, annotationPk) {
-        const resp = await api.deleteTextAnnotation(
-            rootState.document.id,
-            rootState.parts.pk,
-            annotationPk,
-        );
+        try {
+            await api.deleteTextAnnotation(
+                rootState.document.id,
+                rootState.parts.pk,
+                annotationPk,
+            );
+        } catch (err) {
+            // already deleted with its text, which was changed in the line dialog
+            if (err.response?.status !== 404) throw err;
+        }
         commit("remove", annotationPk);
     },
 };
