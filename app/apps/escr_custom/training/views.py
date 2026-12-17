@@ -57,7 +57,9 @@ def remote_info(user):
     return {
         'available': True,
         'provider': 'runpod',
-        'gpu': 'RTX A5000',
+        # one GPU: its name; several: "GPU", the first free of gpus
+        'gpu': settings.RUNPOD_GPUS[0] if len(settings.RUNPOD_GPUS) == 1 else 'GPU',
+        'gpus': settings.RUNPOD_GPUS,
         'max_hours': settings.REMOTE_TRAINING_MAX_HOURS,
         'per_user': settings.REMOTE_TRAINING_PER_USER,
         'active': RemoteTrainingJob.objects.filter(user=user)

@@ -93,8 +93,9 @@ layer at first, which is much cheaper than training from scratch.
 ## Training on RunPod
 
 The training page can send a training to a rented GPU instead of this
-server: one **RTX A5000** on RunPod, started for that training alone and
-terminated as soon as it ends. Everything else stays here: the ground truth
+server: one GPU on RunPod (the first of `RUNPOD_GPUS` that RunPod has free:
+RTX A5000, A4500, 4000 Ada, A4000, 2000 Ada or 4090), started for that
+training alone and terminated as soon as it ends. Everything else stays here: the ground truth
 is read and the dataset compiled on this server, the model's versions and
 progress appear as usual, and the finished model lands in the models list.
 
@@ -109,6 +110,13 @@ How it works (`app/apps/escr_custom/remote/`):
    GPU, and uploads each epoch's checkpoint back.
 3. When the training ends (done, failed or canceled), the worker terminates
    the pod and revokes the pod's token.
+
+When RunPod has none of the GPUs free, the worker tries each GPU in each
+cloud of `RUNPOD_CLOUD`, then again every minute, for
+`REMOTE_TRAINING_START_MINUTES`; only then does the training fail. The admin's
+remote training jobs show which GPU each training got.
+`python manage.py remote_training_check` (in `remote-training-reaper`) shows
+what RunPod has free now.
 
 ### Cleanup: three independent safeguards
 
@@ -185,12 +193,13 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `REMOTE_TRAINING_MAX_HOURS` | 12 | RunPod stops a pod after this, whatever happens |
 | `REMOTE_TRAINING_PER_USER` | 1 | trainings one user may have on RunPod at once |
 | `ESCR_REMOTE_PODS` (`.env`) | 2 | pods running at once, for everyone |
-| `REMOTE_TRAINING_START_MINUTES` | 30 | time for a pod to start (image pull included) |
+| `REMOTE_TRAINING_START_MINUTES` | 30 | time to wait for a free GPU, then again for the pod to start (image pull included) |
 | `REMOTE_TRAINING_SILENCE_MINUTES` | 15 | silence from a pod before its training fails |
-| `REMOTE_TRAINING_PRECISION` | (server's) | e.g. `bf16-mixed`, for speed on the A5000 |
+| `REMOTE_TRAINING_PRECISION` | (server's) | e.g. `bf16-mixed`, faster on all of these GPUs |
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
-| `RUNPOD_CLOUD` | `SECURE` | `SECURE` or `COMMUNITY` |
-| `RUNPOD_MIN_CUDA` | `12.8` | lowest host CUDA the image's PyTorch needs |
+| `RUNPOD_GPUS` | `RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090` | the GPUs a training may get, in order of preference. The A4000 and 2000 Ada have 16 GB: large batches may not fit |
+| `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
+| `RUNPOD_MIN_CUDA` | `12.8` | lowest host CUDA the image's PyTorch needs (empty: any) |
 | `RUNPOD_DISK_GB` | 40 | the pod's disk |
 | `RUNPOD_POD_PREFIX` | `escr-train` | name of our pods; **unique per deployment** sharing an account, since the reaper terminates unowned pods with this prefix |
 

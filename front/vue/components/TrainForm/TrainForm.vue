@@ -268,8 +268,11 @@ export default {
             if (this.target !== "runpod") {
                 return "Trains on this server, in turn with other trainings.";
             }
-            const { gpu, max_hours: hours } = this.remote;
-            return `A rented ${gpu} starts for this training (a few minutes) ` +
+            const { gpu, gpus, max_hours: hours } = this.remote;
+            const rented = gpus && gpus.length > 1
+                ? `GPU (the first free of ${gpus.join(", ")})`
+                : gpu;
+            return `A rented ${rented} starts for this training (a few minutes) ` +
                 `and is removed as soon as it ends; at most ${hours} hours.`;
         },
         modelTypeOptions() {

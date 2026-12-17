@@ -1,12 +1,13 @@
 """
 RunPod's REST API (v2), the few calls we need: create, read, list and
-terminate pods, and find the GPU type.
+terminate pods, and find the GPU types.
 
 The API key comes from RUNPOD_API_KEY, which only the remote-training worker
 and the reaper have. It travels in one request header and nowhere else: not
 in errors, logs, a pod's environment, the database or any response.
 """
 import logging
+import re
 import time
 
 import requests
@@ -15,9 +16,6 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 API = 'https://api.runpod.io/v2'
-# the only GPU we rent; its RunPod id is looked up in the catalog
-GPU_NAME = 'A5000'
-GPU_FALLBACK_ID = 'NVIDIA RTX A5000'
 TIMEOUT = 30
 RETRIES = 4
 
@@ -27,6 +25,12 @@ class RunPodError(Exception):
         super().__init__(message)
         self.status = status
 
+    @property
+    def no_capacity(self):
+        """RunPod has no machine free for the request now: worth asking again later."""
+        text = str(self).lower()
+        return self.status == 400 and 'instances' in text and 'available' in text
+
 
 class RunPod:
     def __init__(self, api_key=None):
@@ -35,7 +39,7 @@ class RunPod:
             raise RunPodError('RUNPOD_API_KEY is not set for this service.')
         self._session = requests.Session()
         self._session.headers['Authorization'] = f'Bearer {key}'
-        self._gpu_id = None
+        self._gpus = None
 
     def __repr__(self):
         return '<RunPod client>'
@@ -101,14 +105,29 @@ class RunPod:
     def gpu_types(self):
         return self._request('GET', '/catalog/gpus').json().get('gpus') or []
 
-    def gpu_id(self):
-        """RunPod's id for the RTX A5000."""
-        if self._gpu_id is None:
-            try:
-                matches = [gpu['id'] for gpu in self.gpu_types()
-                           if GPU_NAME in f"{gpu.get('id', '')} {gpu.get('name', '')}"]
-            except RunPodError as e:
-                logger.warning('GPU catalog unavailable (%s), using %s', e, GPU_FALLBACK_ID)
-                matches = []
-            self._gpu_id = matches[0] if matches else GPU_FALLBACK_ID
-        return self._gpu_id
+    def availability(self, cloud):
+        """The GPU types with RunPod's stock for pods in a cloud (NONE to HIGH),
+        and the hosts' CUDA versions."""
+        params = {'include': 'AVAILABILITY', 'product': 'POD', 'cloud': cloud}
+        return self._request('GET', '/catalog/gpus', params=params).json().get('gpus') or []
+
+    def gpus(self, names):
+        """The GPU types we rent, in the order of names (RUNPOD_GPUS): a list of
+        {'id', 'name', 'memory'}. A name matches the types whose id or name has
+        all its words: "RTX 4000 Ada" matches the RTX 4000 Ada and its SFF."""
+        if self._gpus is None:
+            catalog = self.gpu_types()
+            found = {}
+            for name in names:
+                wanted = words(name)
+                for gpu in catalog:
+                    if gpu.get('id') and wanted <= words(f"{gpu['id']} {gpu.get('name', '')}"):
+                        found.setdefault(gpu['id'], {'id': gpu['id'],
+                                                     'name': gpu.get('name') or gpu['id'],
+                                                     'memory': gpu.get('memory')})
+            self._gpus = list(found.values())
+        return self._gpus
+
+
+def words(text):
+    return set(re.findall(r'[a-z0-9]+', text.lower())) - {'nvidia', 'geforce'}

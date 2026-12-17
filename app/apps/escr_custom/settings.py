@@ -25,7 +25,7 @@ KRAKEN_TRAINING_BATCH_SIZE_MAX = int(os.getenv('KRAKEN_TRAINING_BATCH_SIZE_MAX',
 ROOT_URLCONF = 'escr_custom.urls'
 
 # ---- training on a rented GPU (escr_custom/remote) -----------------------
-# A training sent to RunPod gets a pod of its own (one RTX A5000) that is
+# A training sent to RunPod gets a pod of its own (one GPU, see RUNPOD_GPUS) that is
 # terminated when the training ends. See deploy/README.md.
 #
 # Not secret, every service: offers the choice in the training page.
@@ -54,11 +54,18 @@ RUNPOD_API_KEY = os.getenv('RUNPOD_API_KEY', '')
 RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '')
 # RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
 RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
+# where the pod may run, tried in this order: SECURE (RunPod's own data
+# centers) and/or COMMUNITY (hosts run by others), e.g. "SECURE,COMMUNITY"
 RUNPOD_CLOUD = os.getenv('RUNPOD_CLOUD', 'SECURE')
 # lowest CUDA version of the pod's host: the image's PyTorch needs a driver
-# at least this recent
+# at least this recent ("" accepts any host)
 RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.8')
 RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
+# the GPUs a training may get, in order of preference: the first one RunPod
+# has free. Names as RunPod's catalog has them, without "NVIDIA"/"GeForce".
+RUNPOD_GPUS = [name.strip() for name in os.getenv(
+    'RUNPOD_GPUS', 'RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090'
+).split(',') if name.strip()]
 # names our pods start with; the reaper terminates pods so named that no
 # training of this server owns. Give each deployment sharing an account its own.
 RUNPOD_POD_PREFIX = os.getenv('RUNPOD_POD_PREFIX', 'escr-train')

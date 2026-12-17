@@ -49,6 +49,8 @@ class RemoteTrainingJob(models.Model):
     token_hash = models.CharField(max_length=64, blank=True)
     pod_id = models.CharField(max_length=64, blank=True, db_index=True)
     pod_cost_per_hour = models.FloatField(null=True, blank=True)
+    # the GPU RunPod gave the pod, and in which cloud
+    gpu = models.CharField(max_length=100, blank=True)
     pod_released_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)

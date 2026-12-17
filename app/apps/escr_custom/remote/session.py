@@ -10,7 +10,8 @@ built them. `Session.fit` then
 
 1. packs what the training needs (its settings and files, bundle.py) into a
    bundle for the pod;
-2. starts the pod, at the first fit: one RTX A5000 running this deployment's
+2. starts the pod, at the first fit: one GPU (the first of RUNPOD_GPUS that
+   RunPod has free) running this deployment's
    own image with runner.py, terminated by RunPod as soon as runner.py exits,
    and stopped by RunPod at the deadline whatever happens here;
 3. waits, passing each epoch the pod reports (with its checkpoint, uploaded
@@ -46,6 +47,8 @@ logger = logging.getLogger(__name__)
 RUNNER = '/usr/src/app/apps/escr_custom/remote/runner.py'
 POLL_SECONDS = 3
 POD_CHECK_SECONDS = 60
+# how often to ask RunPod again while none of our GPUs is free
+CAPACITY_RETRY_SECONDS = 60
 # how long the pod waits for the task's next fit before it ends itself
 IDLE_SECONDS = 600
 
@@ -149,12 +152,21 @@ def missing_settings():
     return [name for name in names if not getattr(settings, name, '')]
 
 
-def pod_body(job, token, deadline, gpu_id):
+def clouds():
+    """RUNPOD_CLOUD: where a pod may run, in the order to try."""
+    names = [c.strip().upper() for c in settings.RUNPOD_CLOUD.split(',')]
+    return [c for c in dict.fromkeys(names) if c in ('SECURE', 'COMMUNITY')] or ['SECURE']
+
+
+def pod_body(job, token, deadline, gpu_id, cloud=None):
+    gpu = {'id': gpu_id, 'count': 1}
+    if settings.RUNPOD_MIN_CUDA:
+        gpu['minCudaVersion'] = settings.RUNPOD_MIN_CUDA
     body = {
         'name': f'{settings.RUNPOD_POD_PREFIX}-{job.pk}-{job.uid.hex[:8]}',
         'image': settings.RUNPOD_IMAGE,
-        'cloud': settings.RUNPOD_CLOUD,
-        'gpu': {'id': gpu_id, 'count': 1, 'minCudaVersion': settings.RUNPOD_MIN_CUDA},
+        'cloud': cloud or clouds()[0],
+        'gpu': gpu,
         'disk': settings.RUNPOD_DISK_GB,
         'entrypoint': ['python', RUNNER],
         'cmd': [],
@@ -304,19 +316,54 @@ class Session:
         return {'name': name, 'size': os.path.getsize(path), 'sha256': file_digest(path)}
 
     def _start_pod(self, job):
-        now = timezone.now()
-        deadline = now + timedelta(hours=settings.REMOTE_TRAINING_MAX_HOURS)
+        """Asks RunPod for a pod on the first of our GPUs it has free, in the
+        first cloud that has one; while none is free, asks again."""
         token = job.new_token()
         client = self.client()
-        body = pod_body(job, token, deadline, client.gpu_id())
+        gpus = client.gpus(settings.RUNPOD_GPUS)
+        if not gpus:
+            raise RemoteTrainingError(
+                f'RunPod lists none of the GPUs in RUNPOD_GPUS ({", ".join(settings.RUNPOD_GPUS)}).')
         # the token works from now on, so the pod is never refused
         Job.objects.filter(pk=job.pk).update(
-            token_hash=job.token_hash, deadline=deadline, pod_requested_at=now,
-            status=Job.STARTING)
-        pod = client.create_pod(body, idempotency_key=f'escr-{job.uid.hex}')
-        Job.objects.filter(pk=job.pk).update(pod_id=pod['id'], pod_cost_per_hour=pod.get('cost'))
-        logger.info('Remote training %s: pod %s requested (%s, until %s)',
-                    job.pk, pod['id'], body['gpu']['id'], deadline.isoformat())
+            token_hash=job.token_hash, pod_requested_at=timezone.now(), status=Job.STARTING)
+        attempt = 0
+        while True:
+            for cloud in clouds():
+                for gpu in gpus:
+                    attempt += 1
+                    now = timezone.now()
+                    deadline = now + timedelta(hours=settings.REMOTE_TRAINING_MAX_HOURS)
+                    body = pod_body(job, token, deadline, gpu['id'], cloud)
+                    Job.objects.filter(pk=job.pk).update(deadline=deadline, worker_seen_at=now)
+                    try:
+                        # one key per attempt: the client's own retries of it never
+                        # make a second pod, and RunPod does not replay a refusal
+                        pod = client.create_pod(body, idempotency_key=f'escr-{job.uid.hex}-{attempt}')
+                    except RunPodError as e:
+                        if not e.no_capacity:
+                            raise
+                        logger.info('Remote training %s: no %s free in %s cloud',
+                                    job.pk, gpu['id'], cloud.lower())
+                        continue
+                    # the pod's own time to start counts from here
+                    Job.objects.filter(pk=job.pk).update(
+                        pod_id=pod['id'], pod_cost_per_hour=pod.get('cost'), pod_requested_at=now,
+                        gpu=f"{gpu['name']} ({cloud.lower()})"[:100], message='')
+                    logger.info('Remote training %s: pod %s requested (%s, %s cloud, until %s)',
+                                job.pk, pod['id'], gpu['id'], cloud.lower(), deadline.isoformat())
+                    return
+            job = self._job()
+            self._check_stop(job)
+            waited = timezone.now() - job.pod_requested_at
+            if waited > timedelta(minutes=settings.REMOTE_TRAINING_START_MINUTES):
+                where = ' or '.join(c.lower() for c in clouds())
+                raise RemoteTrainingError(
+                    f'No GPU was free on RunPod ({", ".join(g["name"] for g in gpus)}; {where} '
+                    f'cloud) for {settings.REMOTE_TRAINING_START_MINUTES:g} minutes. Try again later.')
+            Job.objects.filter(pk=job.pk).update(
+                message='Waiting for a GPU to be free on RunPod.', worker_seen_at=timezone.now())
+            self._sleep(CAPACITY_RETRY_SECONDS)
 
     def _wait(self, trainer, checkpoint, run):
         applied = 0
@@ -371,7 +418,7 @@ class Session:
                 now - job.pod_requested_at > timedelta(minutes=settings.REMOTE_TRAINING_START_MINUTES):
             raise RemoteTrainingError(
                 f'The GPU pod did not start within {settings.REMOTE_TRAINING_START_MINUTES:g} '
-                'minutes (no RTX A5000 free, or the image could not be pulled).')
+                'minutes (the image could not be pulled, or the GPU never came up).')
         if job.status == Job.RUNNING and job.pod_seen_at and \
                 now - job.pod_seen_at > timedelta(minutes=settings.REMOTE_TRAINING_SILENCE_MINUTES):
             raise RemoteTrainingError(

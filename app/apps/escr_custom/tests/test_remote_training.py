@@ -57,11 +57,18 @@ class FakeRunPod:
     def __init__(self):
         self.created, self.terminated = [], []
         self.pods = []
+        self.refused = []  # requests turned down for want of a free GPU
+        self.free_after = 0  # how many requests to turn down first
 
-    def gpu_id(self):
-        return 'NVIDIA RTX A5000'
+    def gpus(self, names):
+        return [{'id': 'NVIDIA RTX A5000', 'name': 'RTX A5000', 'memory': 24},
+                {'id': 'NVIDIA RTX A4000', 'name': 'RTX A4000', 'memory': 16}]
 
     def create_pod(self, body, idempotency_key):
+        if len(self.refused) < self.free_after:
+            self.refused.append((body, idempotency_key))
+            raise RunPodError('POST /pods: HTTP 400 {"detail":"There are no longer any instances '
+                              'available with the requested specifications."}', status=400)
         self.created.append((body, idempotency_key))
         return {'id': f'pod{len(self.created)}', 'cost': 0.27}
 
@@ -170,6 +177,35 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(body['image'], 'ghcr.io/o/r:sha-1')
         self.assertTrue(body['name'].startswith('escr-train-7-'))
         self.assertNotIn(KEY, json.dumps(body))
+
+    def test_no_free_gpu_is_told_apart(self):
+        full = RunPodError('POST /pods: HTTP 400 {"detail":"There are no longer any instances '
+                           'available with the requested specifications."}', status=400)
+        self.assertTrue(full.no_capacity)
+        self.assertFalse(RunPodError('POST /pods: HTTP 400 {"detail":"bad image"}', 400).no_capacity)
+        self.assertFalse(RunPodError('GET /pods: HTTP 500 instances available', 500).no_capacity)
+
+    @override_settings(RUNPOD_CLOUD='community, secure, mars', RUNPOD_MIN_CUDA='')
+    def test_clouds_in_order_and_any_cuda(self):
+        from escr_custom.remote.session import clouds
+        self.assertEqual(clouds(), ['COMMUNITY', 'SECURE'])
+        job = Job(pk=7, user_id=1)
+        body = pod_body(job, 'job-token', timezone.now(), 'NVIDIA RTX A5000')
+        self.assertEqual(body['cloud'], 'COMMUNITY')
+        self.assertNotIn('minCudaVersion', body['gpu'])
+
+    def test_gpus_in_the_order_asked(self):
+        client = RunPod()
+        catalog = [{'id': 'NVIDIA GeForce RTX 4090', 'name': 'RTX 4090', 'memory': 24},
+                   {'id': 'NVIDIA RTX 4000 Ada Generation', 'name': 'RTX 4000 Ada', 'memory': 20},
+                   {'id': 'NVIDIA RTX 4000 SFF Ada Generation', 'name': 'RTX 4000 Ada SFF',
+                    'memory': 20},
+                   {'id': 'NVIDIA RTX 5000 Ada Generation', 'name': 'RTX 5000 Ada', 'memory': 32},
+                   {'id': 'NVIDIA RTX A5000', 'name': 'RTX A5000', 'memory': 24}]
+        with mock.patch.object(RunPod, 'gpu_types', return_value=catalog):
+            ids = [g['id'] for g in client.gpus(['RTX A5000', 'RTX 4000 Ada', 'RTX 4090', 'H100'])]
+        self.assertEqual(ids, ['NVIDIA RTX A5000', 'NVIDIA RTX 4000 Ada Generation',
+                               'NVIDIA RTX 4000 SFF Ada Generation', 'NVIDIA GeForce RTX 4090'])
 
     def test_client_keeps_the_key_to_itself(self):
         client = RunPod()
@@ -334,6 +370,65 @@ class SessionTestCase(RemoteTestCase):
                 trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
         self.assertEqual(self.runpod.terminated, ['pod1'])
 
+    def start(self, folder, refusals):
+        """A fit whose pod RunPod gives after turning down the first refusals."""
+        self.runpod.free_after = refusals
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, folder))]})
+
+        def pod(seconds):
+            Job.objects.filter(pk=job.pk).update(run_state=Job.RUN_FAILED, result={'error': 'stop'})
+
+        with mock.patch.object(Session, '_sleep', side_effect=pod):
+            with self.assertRaisesRegex(RemoteTrainingError, 'stop'):
+                trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        job.refresh_from_db()
+        return job
+
+    def test_no_free_gpu_tries_the_next_gpu(self):
+        job = self.start('m5', refusals=1)
+        (refused, first_key), = self.runpod.refused
+        (body, key), = self.runpod.created
+        self.assertEqual((refused['gpu']['id'], refused['cloud']), ('NVIDIA RTX A5000', 'SECURE'))
+        self.assertEqual((body['gpu']['id'], body['cloud']), ('NVIDIA RTX A4000', 'SECURE'))
+        self.assertNotEqual(first_key, key)
+        self.assertEqual(job.gpu, 'RTX A4000 (secure)')
+
+    @override_settings(RUNPOD_CLOUD='SECURE,COMMUNITY')
+    def test_then_the_next_cloud(self):
+        job = self.start('m7', refusals=2)
+        self.assertEqual([(b['gpu']['id'], b['cloud']) for b, _ in self.runpod.refused],
+                         [('NVIDIA RTX A5000', 'SECURE'), ('NVIDIA RTX A4000', 'SECURE')])
+        (body, _key), = self.runpod.created
+        self.assertEqual((body['gpu']['id'], body['cloud']), ('NVIDIA RTX A5000', 'COMMUNITY'))
+        self.assertEqual(job.gpu, 'RTX A5000 (community)')
+
+    def test_no_free_gpu_waits_then_gives_up(self):
+        self.runpod.free_after = 1000
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, 'm6'))]})
+        waits = []
+
+        def later(seconds):
+            job.refresh_from_db()
+            waits.append(job.message)
+            Job.objects.filter(pk=job.pk).update(
+                pod_requested_at=job.pod_requested_at - timedelta(minutes=20))
+
+        with mock.patch.object(Session, '_sleep', side_effect=later):
+            with self.assertRaisesRegex(RemoteTrainingError, 'No GPU was free'):
+                trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        self.assertEqual(len(waits), 2)  # asked again after each wait, then 30 minutes were up
+        self.assertIn('Waiting', waits[0])
+        self.assertEqual(len(self.runpod.refused), 6)  # both GPUs, three times
+        self.assertEqual(self.runpod.created, [])
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.token_hash), (Job.FAILED, ''))
+
     @override_settings(RUNPOD_API_KEY='')
     def test_without_the_key_nothing_starts(self):
         job = Job.objects.create(user=self.user)
@@ -466,7 +561,8 @@ class ApiTestCase(CoreFactoryTestCase):
 
     def test_info_offers_runpod(self):
         remote = self.client.get(reverse('custom-training-info')).json()['remote']
-        self.assertEqual((remote['available'], remote['gpu'], remote['active']), (True, 'RTX A5000', 0))
+        self.assertEqual((remote['available'], remote['gpu'], remote['active']), (True, 'GPU', 0))
+        self.assertEqual(remote['gpus'][0], 'RTX A5000')
         self.assertNotIn(KEY, json.dumps(remote))
 
     @override_settings(REMOTE_TRAINING=False)
