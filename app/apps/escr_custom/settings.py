@@ -24,6 +24,16 @@ KRAKEN_TRAINING_BATCH_SIZE_VGSL = KRAKEN_TRAINING_BATCH_SIZE_VGSL or 8
 KRAKEN_TRAINING_BATCH_SIZE_MAX = int(os.getenv('KRAKEN_TRAINING_BATCH_SIZE_MAX', 64))
 ROOT_URLCONF = 'escr_custom.urls'
 
+# ---- email ---------------------------------------------------------------
+# Upstream reads only EMAIL_HOST and EMAIL_PORT: enough for the stack's mail
+# container, which delivers straight to the recipients' servers on port 25.
+# Where outbound port 25 is blocked, mail goes through a relay (a provider,
+# the institution's), which mostly wants a login and TLS. See deploy/README.md.
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', '').lower() in ('true', '1')  # STARTTLS, port 587
+EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', '').lower() in ('true', '1')  # TLS from the start, port 465
+
 # ---- training on a rented GPU (escr_custom/remote) -----------------------
 # A training sent to RunPod gets a pod of its own (one GPU, see RUNPOD_GPUS) that is
 # terminated when the training ends. See deploy/README.md.

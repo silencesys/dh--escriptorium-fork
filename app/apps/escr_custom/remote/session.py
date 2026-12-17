@@ -296,14 +296,11 @@ class Session:
         packer = bundle.Packer()
         data_config = bundle.pack(data.config, packer)
         load = packer.add(module.load) if module.load else None
-        trainer_kwargs = dict(trainer.kwargs)
-        if settings.REMOTE_TRAINING_PRECISION:
-            trainer_kwargs['precision'] = settings.REMOTE_TRAINING_PRECISION
         spec = {
             'version': 1,
             'module': {'cls': module.cls, 'config': module.config, 'load': load},
             'data': {'cls': data.cls, 'config': data_config},
-            'trainer': trainer_kwargs,
+            'trainer': dict(trainer.kwargs),
             'checkpoint': checkpoint_settings(checkpoint),
         }
         os.makedirs(job.work_dir, exist_ok=True)
@@ -324,7 +321,7 @@ class Session:
                     job.pk, run, len(packer.files), os.path.getsize(path) / 1e6)
         return {'name': name, 'size': os.path.getsize(path), 'sha256': file_digest(path),
                 # for My Tasks: how far the training may go
-                'kind': self.kind, 'max_epochs': trainer_kwargs.get('max_epochs')}
+                'kind': self.kind, 'max_epochs': trainer.kwargs.get('max_epochs')}
 
     def _start_pod(self, job):
         """Asks RunPod for a pod on the first of our GPUs it has free, in the

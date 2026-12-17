@@ -66,6 +66,37 @@ the server has: each only stops one service from taking every core.
 - `docker stats` shows each service's use against its cap; a new cap takes
   effect with `docker compose up -d`.
 
+## Email
+
+Invitations, password resets, finished exports and quota warnings are sent
+by email. The stack's `mail` service delivers them itself, straight to the
+recipients' servers on port 25: set `EMAIL_HOST=mail` and
+`DJANGO_FROM_EMAIL=noreply@<your domain>` in `variables.env`.
+
+Many networks block outbound port 25 (test it from the server with
+`nc -vz -w 10 gmail-smtp-in.l.google.com 25`), and mail from a server
+without SPF and reverse DNS is mostly rejected or lands in spam. Then
+send through a relay (the institution's, or a provider's) instead, in
+`variables.env`:
+
+```
+EMAIL_HOST=<the relay's SMTP host>
+EMAIL_PORT=587
+EMAIL_USE_TLS=true          # or EMAIL_PORT=465 with EMAIL_USE_SSL=true
+EMAIL_HOST_USER=<login>
+EMAIL_HOST_PASSWORD=<password>
+DJANGO_FROM_EMAIL=noreply@<a domain the relay may send for>
+```
+
+Then `docker compose up -d`, and send a test:
+
+```
+docker compose exec web python manage.py shell -c \
+  "from django.core.mail import send_mail; send_mail('Test', 'Test', None, ['<you>'])"
+```
+
+The `mail` service is then unused.
+
 ## Training on a CPU
 
 Training runs in `celery-gpu`, on the CPU unless `KRAKEN_TRAINING_DEVICE`

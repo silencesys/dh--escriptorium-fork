@@ -192,6 +192,54 @@ def make_reporter(api, run, folder):
     return Reporter()
 
 
+# how often an epoch says how fast it goes
+PACE_SECONDS = 60
+
+
+def make_pace():
+    from lightning.pytorch.callbacks import Callback
+
+    class Pace(Callback):
+        """Every minute of an epoch, its speed and the share of the time spent
+        waiting for the next batch: high, the data loading holds the GPU back
+        (more CPUs, ESCR_LOAD_THREADS); low, the GPU itself is the limit."""
+
+        def on_train_epoch_start(self, trainer, pl_module):
+            self.waiting = self.computing = 0.0
+            self.batches = 0
+            self.mark = self.logged = time.monotonic()
+
+        def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+            now = time.monotonic()
+            self.waiting += now - self.mark
+            self.mark = now
+
+        def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
+            now = time.monotonic()
+            self.computing += now - self.mark
+            self.mark = now
+            self.batches += 1
+            if now - self.logged >= PACE_SECONDS:
+                self.logged = now
+                spent = self.waiting + self.computing
+                log.info('Epoch %s: batch %s of %s, %.2f batches/s, %d%% of the time waiting for data',
+                         trainer.current_epoch, batch_idx + 1, trainer.num_training_batches,
+                         self.batches / spent, round(100 * self.waiting / spent))
+
+    return Pace()
+
+
+def cpus():
+    """The CPUs this pod may use: its container's quota, else those it sees."""
+    try:
+        quota, period = Path('/sys/fs/cgroup/cpu.max').read_text().split()
+        if quota != 'max':
+            return int(quota) / int(period)
+    except (OSError, ValueError):
+        pass
+    return float(len(os.sched_getaffinity(0)))
+
+
 def train(api, run, size, sha256):
     import torch
     if not torch.cuda.is_available():
@@ -238,9 +286,10 @@ def train(api, run, size, sha256):
     checkpoint = ModelCheckpoint(dirpath=str(checkpoints), **spec['checkpoint'])
     trainer = KrakenTrainer(accelerator='gpu', devices=[0],
                             callbacks=[checkpoint, bundle.training_accuracy(),
-                                       make_reporter(api, run, checkpoints)],
+                                       make_reporter(api, run, checkpoints), make_pace()],
                             **spec['trainer'])
-    log.info('Run %s: training %s on %s', run, type(module).__name__, torch.cuda.get_device_name(0))
+    log.info('Run %s: training %s on %s, %g CPUs, %s data loading workers', run, type(module).__name__,
+             torch.cuda.get_device_name(0), cpus(), getattr(data_config, 'num_workers', None))
     trainer.fit(module, data_module)
 
     best = Path(checkpoint.best_model_path).name if checkpoint.best_model_path else None

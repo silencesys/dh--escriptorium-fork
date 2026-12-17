@@ -152,6 +152,14 @@ class HooksTestCase(SimpleTestCase):
         self.assertEqual((data_module, module), ('data-stand-in', 'module-stand-in'))
         self.assertEqual(tasks.KrakenTrainer(max_epochs=3), ('remote-trainer', {'max_epochs': 3}))
 
+    @override_settings(REMOTE_TRAINING_PRECISION='bf16-mixed')
+    def test_the_rented_gpus_precision_is_the_one_recorded(self):
+        hooks._current['remote'] = FakeSession()
+        with mock.patch('escr_custom.runs.recorder.begin') as begin:
+            trainer = tasks.KrakenTrainer(max_epochs=3, precision='32')
+        self.assertEqual(trainer, ('remote-trainer', {'max_epochs': 3, 'precision': 'bf16-mixed'}))
+        self.assertEqual(begin.call_args.args[0]['precision'], 'bf16-mixed')
+
     def test_other_job_type_is_left_alone(self):
         hooks._current['remote'] = FakeSession()
         original = tasks.segmentation_training_classes.__wrapped__(None)
@@ -168,6 +176,32 @@ class HooksTestCase(SimpleTestCase):
         trainer = session.trainer(callbacks=['cb'], accelerator='cpu', devices='auto', max_epochs=4)
         self.assertEqual(trainer.kwargs, {'max_epochs': 4})
         self.assertEqual(trainer.callbacks, ['cb'])
+
+
+class PaceTestCase(SimpleTestCase):
+    """What the pod says of its speed (runner.py)."""
+
+    def test_an_epoch_says_how_long_it_waits_for_data(self):
+        from escr_custom.remote import runner
+        pace = runner.make_pace()
+        trainer = mock.Mock(current_epoch=0, num_training_batches=100)
+        # epoch start; two batches, each fetched (waited for) then computed
+        with mock.patch.object(runner.time, 'monotonic', side_effect=[0, 30, 31, 59, 60]), \
+                self.assertLogs('escr-runner') as logs:
+            pace.on_train_epoch_start(trainer, None)
+            for index in range(2):
+                pace.on_train_batch_start(trainer, None, None, index)
+                pace.on_train_batch_end(trainer, None, None, None, index)
+        self.assertEqual(logs.output, ['INFO:escr-runner:Epoch 0: batch 2 of 100, 0.03 batches/s, '
+                                       '97% of the time waiting for data'])
+
+    def test_the_cpus_are_the_containers_quota(self):
+        from escr_custom.remote import runner
+        with mock.patch.object(runner.Path, 'read_text', return_value='800000 100000'):
+            self.assertEqual(runner.cpus(), 8)
+        with mock.patch.object(runner.Path, 'read_text', return_value='max 100000'), \
+                mock.patch.object(runner.os, 'sched_getaffinity', return_value={0, 1, 2}):
+            self.assertEqual(runner.cpus(), 3)
 
 
 @override_settings(**REMOTE)

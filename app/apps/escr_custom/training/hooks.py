@@ -180,15 +180,18 @@ def _wrap_trainer(original):
     def trainer(*args, **kwargs):
         options = current()
         if options:
-            settings = dict(options['trainer'])
+            chosen = dict(options['trainer'])
             # kraken freezes all but the last layer of `net`, which only VGSL
             # recognition models have
-            if 'freeze_backbone' in settings and _current['architecture'] not in (None, 'TorchVGSLModel'):
+            if 'freeze_backbone' in chosen and _current['architecture'] not in (None, 'TorchVGSLModel'):
                 logger.info('Not freezing the backbone: %s has none to freeze', _current['architecture'])
-                settings.pop('freeze_backbone')
-            kwargs.update(settings)
+                chosen.pop('freeze_backbone')
+            kwargs.update(chosen)
             logger.info('Training with options %s', {k: v for k, v in options.items() if v})
         remote = remote_session()
+        if remote and settings.REMOTE_TRAINING_PRECISION:
+            # the rented GPU's precision wins, and the run shows the one used
+            kwargs['precision'] = settings.REMOTE_TRAINING_PRECISION
         from escr_custom.runs import recorder
         recorder.begin(kwargs, _current['kind'], _current['task_id'], _current['architecture'],
                        options, remote.job_pk if remote else None, validated_on())
