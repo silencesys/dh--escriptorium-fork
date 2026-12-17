@@ -8,6 +8,7 @@ from unittest import mock
 
 import numpy as np
 from django.conf import settings
+from django.core.cache import cache
 from django.db.models import F
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
@@ -226,8 +227,13 @@ LOCAL_CACHE = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemC
 @override_settings(CACHES=LOCAL_CACHE)
 class StoppingTestCase(SimpleTestCase):
 
+    def setUp(self):
+        # the in-memory cache is shared by the whole process
+        cache.clear()
+
     def tearDown(self):
-        hooks._end(task=_Task)
+        with mock.patch('escr_custom.runs.recorder.finish'):
+            hooks._end(task=_Task)
 
     def test_a_fit_ends_after_the_epoch_asked_before_its_minimum(self):
         import torch

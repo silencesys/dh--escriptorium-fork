@@ -6,6 +6,7 @@ My Tasks and a task's page (escr_custom.tasks). Run with our settings:
 from datetime import timedelta
 from unittest import mock
 
+from django.core.cache import cache
 from django.template.loader import get_template
 from django.test import SimpleTestCase, override_settings
 from django.urls import resolve, reverse
@@ -157,10 +158,14 @@ class TaskDetailTestCase(CoreFactoryTestCase):
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 class StopTrainingTestCase(CoreFactoryTestCase):
+    """The stop asked is kept in the cache: one of the tests' own, emptied
+    for each (the shared one would keep a test's stop for the next)."""
 
     def setUp(self):
         super().setUp()
+        cache.clear()
         self.user = self.factory.make_user()
         self.client.force_login(self.user)
 
