@@ -17,7 +17,7 @@
 # Changing CUDA here? Change RUNPOD_MIN_CUDA's default in
 # app/apps/escr_custom/settings.py to match.
 
-ARG SERVER_IMAGE
+ARG SERVER_IMAGE=escriptorium:ci
 ARG PYTHON_IMAGE=python:3.12-slim
 
 # the server's packages, as pins for the pod

@@ -4,8 +4,9 @@ The pod image's pins, from the server image's packages (deploy/pod/Dockerfile).
 Reads `pip list --format=freeze` of the server image on stdin and writes into
 the given folder:
 
-- torch.txt: torch and torchvision, the server's versions built for CUDA
-  (argv[1], e.g. cu126);
+- torch.txt: torch, the server's version built for CUDA (argv[1], e.g.
+  cu126), and the torchvision that goes with it there (the server's own may
+  not be built for that CUDA; nothing the pod unpickles comes from it);
 - requirements.txt: what the pod installs besides (what training needs);
 - constraints.txt: every other package of the server at its exact version, so
   that kraken, dfine-kraken, lightning, numpy... are the server's. PyTorch's
@@ -36,15 +37,15 @@ def main(cuda, folder):
     if missing:
         sys.exit(f'The server image has no {", ".join(missing)}.')
 
-    torch = [f'{name}=={versions[name].split("+")[0]}+{cuda}' for name in TORCH]
+    torch = f'torch=={versions["torch"].split("+")[0]}+{cuda}'
     constraints = [f'{name}=={version}' for name, version in sorted(versions.items())
                    if name not in TORCH and not SKIP.match(name) and '+' not in version]
-    files = {'torch.txt': torch, 'requirements.txt': list(REQUIRED),
-             'constraints.txt': torch + constraints}
+    files = {'torch.txt': [torch, 'torchvision'], 'requirements.txt': list(REQUIRED),
+             'constraints.txt': [torch] + constraints}
     for filename, lines in files.items():
         with open(os.path.join(folder, filename), 'w') as f:
             f.write('\n'.join(lines) + '\n')
-    print('pod pins:', ', '.join(torch), '|', ', '.join(
+    print('pod pins:', torch, '|', ', '.join(
         f'{name}=={versions[name]}' for name in REQUIRED))
 
 
