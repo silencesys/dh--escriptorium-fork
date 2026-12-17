@@ -2,6 +2,7 @@
 Profile and teams in the new UI: upstream's views (users.views) with our
 templates; the legacy UI keeps upstream's.
 """
+from django.contrib.auth.models import Group
 from django.db.models import Count
 
 from users.views import (
@@ -53,7 +54,10 @@ class Teams(NewUITemplateMixin, ProfileGroupListCreate):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if not self.legacy():
-            context['teams'] = (self.request.user.groups.select_related('groupowner__owner')
+            # by id: counted through user.groups, the join that picks the user's
+            # teams would be the one counted, one member each
+            context['teams'] = (Group.objects.filter(pk__in=self.request.user.groups.values('pk'))
+                                .select_related('groupowner__owner')
                                 .annotate(members=Count('user')).order_by('name'))
             context['invitations'] = context['invitations'].select_related('group', 'sender')
         return context
