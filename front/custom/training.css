@@ -1,0 +1,371 @@
+/*
+ * Training runs (escr_custom/runs/list.html, detail.html) and a training on
+ * its task's page (summary.html, chart.html): accuracy and loss per epoch.
+ * Built on the tasks pages' pieces (tasks.css: facts, tiles, tooltips, table).
+ *
+ * A chart has one axis and at most two series: the first in the accent, the
+ * second in orange and dashed (purple against orange stays apart for colour
+ * vision deficiencies; the dash and the legend's labels carry it too).
+ */
+html:has(#main.escr-vue-enabled) .escr-tasks {
+    --series-1: var(--primary);
+    --series-2: #c2570c;
+}
+html.dark-mode:has(#main.escr-vue-enabled) .escr-tasks {
+    --series-2: #f0913a;
+}
+
+/* ---- the list ---- */
+html:has(#main.escr-vue-enabled) .escr-runs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+html:has(#main.escr-vue-enabled) .escr-runs-head h1 {
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-runs-actions {
+    display: flex;
+    gap: 8px;
+}
+html:has(#main.escr-vue-enabled) .escr-runs-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+}
+/* the main score per epoch, against 100% */
+html:has(#main.escr-vue-enabled) .escr-runs-spark {
+    display: flex;
+    align-items: flex-end;
+    gap: 1px;
+    width: 80px;
+    height: 20px;
+    border-bottom: 1px solid var(--background2-darker);
+}
+html:has(#main.escr-vue-enabled) .escr-runs-spark > span {
+    flex: 1 1 0;
+    min-width: 1px;
+    height: max(var(--h), 1px);
+    border-radius: 1px 1px 0 0;
+    background-color: var(--series-1);
+}
+html:has(#main.escr-vue-enabled) .escr-runs-epochs {
+    color: var(--text2);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+html:has(#main.escr-vue-enabled) .escr-runs-pages {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 12px;
+    color: var(--text2);
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .escr-runs-pages a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* ---- a run ---- */
+html:has(#main.escr-vue-enabled) .escr-run-parts {
+    margin: -8px 0 0;
+    color: var(--text2);
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-body {
+    display: flex;
+    flex-flow: column;
+    gap: 16px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-body .escr-task-facts {
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-run-meter {
+    display: block;
+    margin: 8px 0 4px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+@media (max-width: 960px) {
+    html:has(#main.escr-vue-enabled) .escr-run-charts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+html:has(#main.escr-vue-enabled) .escr-run-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--text2);
+    font-size: 12px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-key strong {
+    color: var(--text1);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+/* a series' key: a short stroke, dashed for the second */
+html:has(#main.escr-vue-enabled) .escr-run-swatch {
+    flex: none;
+    width: 14px;
+    height: 0;
+    border-top: 2px solid var(--series-1);
+}
+html:has(#main.escr-vue-enabled) .escr-run-key--2 .escr-run-swatch,
+html:has(#main.escr-vue-enabled) .escr-run-swatch.escr-run-key--2 {
+    border-top: 2px dashed var(--series-2);
+}
+
+/* the plot: ticks on the left, the lines, a column per epoch over them */
+html:has(#main.escr-vue-enabled) .escr-run-plot-wrap {
+    --plot: 200px;
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-plot-wrap .escr-chart-ticks {
+    min-width: 32px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-plot {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: var(--plot);
+}
+/* hairlines at the ticks (top, middle), the baseline a step darker */
+html:has(#main.escr-vue-enabled) .escr-run-plot::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-top: 1px solid var(--divider);
+    border-bottom: 1px solid var(--background2-darker);
+    background: linear-gradient(var(--divider), var(--divider)) 0 50% / 100% 1px no-repeat;
+    pointer-events: none;
+}
+html:has(#main.escr-vue-enabled) .escr-run-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+html:has(#main.escr-vue-enabled) .escr-run-line {
+    fill: none;
+    stroke: var(--series-1);
+    stroke-width: 2px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+html:has(#main.escr-vue-enabled) .escr-run-line--2 {
+    stroke: var(--series-2);
+    stroke-dasharray: 5 4;
+}
+html:has(#main.escr-vue-enabled) .escr-run-cols {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+html:has(#main.escr-vue-enabled) .escr-run-col {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    outline: none;
+    cursor: default;
+}
+/* the hovered or focused epoch: a crosshair and its points */
+html:has(#main.escr-vue-enabled) .escr-run-col::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background-color: var(--background2-darker);
+    opacity: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-run-col:is(:hover, :focus)::before {
+    opacity: 1;
+}
+html:has(#main.escr-vue-enabled) .escr-run-col:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--primary-focus);
+    border-radius: 4px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-dot {
+    position: absolute;
+    bottom: var(--y);
+    left: 50%;
+    z-index: 1;
+    display: none;
+    width: 8px;
+    height: 8px;
+    transform: translate(-50%, 50%);
+    border-radius: 50%;
+    background-color: var(--series-1);
+    box-shadow: 0 0 0 2px var(--background1);
+}
+html:has(#main.escr-vue-enabled) .escr-run-dot--2 {
+    background-color: var(--series-2);
+}
+html:has(#main.escr-vue-enabled) .escr-run-col:is(:hover, :focus) .escr-run-dot,
+html:has(#main.escr-vue-enabled) .escr-run-col.is-best .escr-run-dot--1 {
+    display: block;
+}
+/* the best epoch's mark stays, a ring around the point */
+html:has(#main.escr-vue-enabled) .escr-run-col.is-best .escr-run-dot--1 {
+    width: 10px;
+    height: 10px;
+    background-color: var(--background1);
+    box-shadow: inset 0 0 0 2px var(--series-1), 0 0 0 2px var(--background1);
+}
+html:has(#main.escr-vue-enabled) .escr-run-col:is(:hover, :focus) .escr-run-tip {
+    display: flex;
+}
+html:has(#main.escr-vue-enabled) .escr-run-col.is-high .escr-run-tip {
+    top: calc(100% - var(--h) + 12px);
+    bottom: auto;
+}
+html:has(#main.escr-vue-enabled) .escr-run-col:nth-child(-n + 3) .escr-run-tip {
+    left: 0;
+    transform: none;
+}
+html:has(#main.escr-vue-enabled) .escr-run-col:nth-last-child(-n + 3):not(:nth-child(-n + 3)) .escr-run-tip {
+    right: 0;
+    left: auto;
+    transform: none;
+}
+html:has(#main.escr-vue-enabled) .escr-run-tip b {
+    margin-left: auto;
+    padding-left: 12px;
+    color: var(--text1);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+html:has(#main.escr-vue-enabled) .escr-run-axis {
+    display: flex;
+    justify-content: space-between;
+    margin: 6px 0 0 40px;
+    color: var(--text3);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+html:has(#main.escr-vue-enabled) .escr-run-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    margin: 0;
+    color: var(--text3);
+    font-size: 13px;
+}
+
+/* every epoch: the newest first, the best one marked */
+html:has(#main.escr-vue-enabled) :is(.escr-run-epochs, .escr-run-settings) h2,
+html:has(#main.escr-vue-enabled) .escr-task-training-head h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-table-wrap {
+    max-height: 420px;
+    overflow: auto;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    background-color: var(--background1);
+}
+html:has(#main.escr-vue-enabled) .escr-run-table {
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-run-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--background1);
+}
+html:has(#main.escr-vue-enabled) .escr-run-table tr.is-best td {
+    background-color: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+html:has(#main.escr-vue-enabled) .escr-run-best {
+    display: inline-flex;
+    color: var(--primary);
+    vertical-align: -1px;
+}
+
+/* settings, and a task's details: label and value on a line */
+html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0 24px;
+    margin: 0;
+    padding: 6px 18px;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    background-color: var(--background1);
+}
+html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--divider);
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dt {
+    color: var(--text2);
+    font-weight: 400;
+}
+html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dd {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text1);
+    font-weight: 600;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) .escr-task-details code {
+    color: var(--text2);
+    font-size: 12px;
+    font-weight: 400;
+}
+html:has(#main.escr-vue-enabled) .escr-task-details {
+    margin-bottom: 16px;
+}
+
+/* a task that trained: its curves, then a link to everything */
+html:has(#main.escr-vue-enabled) .escr-task-training {
+    margin-bottom: 32px;
+}
+html:has(#main.escr-vue-enabled) .escr-task-training-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+html:has(#main.escr-vue-enabled) .escr-task-training-head a {
+    font-size: 13px;
+}

@@ -550,16 +550,20 @@ import ImageWorkflowStatus from "./ImageWorkflowStatus.vue";
 import ImportIcon from "../../components/Icons/ImportIcon/ImportIcon.vue";
 import ImportModal from "../../components/ImportModal/ImportModal.vue";
 import LineOrderingIcon from "../../components/Icons/LineOrderingIcon/LineOrderingIcon.vue";
-import { GridIcon, ListIcon } from "../../components/Icons/Lucide/icons";
+import {
+    GridIcon,
+    ListIcon,
+    // the rail's items, in the main menu's outline style
+    ModelsIcon,
+    PeopleIcon,
+    SearchIcon,
+} from "../../components/Icons/Lucide/icons";
 import MasksIcon from "../../components/Icons/MasksIcon/MasksIcon.vue";
-import ModelsIcon from "../../components/Icons/ModelsIcon/ModelsIcon.vue";
 import ModelsPanel from "../../components/ModelsPanel/ModelsPanel.vue";
 import MoveImageIcon from "../../components/Icons/MoveImageIcon/MoveImageIcon.vue";
 import MoveImagesModal from "../../components/MoveImagesModal/MoveImagesModal.vue";
 import MoveToBottomIcon from "../../components/Icons/MoveToBottomIcon/MoveToBottomIcon.vue";
 import MoveToTopIcon from "../../components/Icons/MoveToTopIcon/MoveToTopIcon.vue";
-import PeopleIcon from "../../components/Icons/PeopleIcon/PeopleIcon.vue";
-import SearchIcon from "../../components/Icons/SearchIcon/SearchIcon.vue";
 import SearchPanel from "../../components/SearchPanel/SearchPanel.vue";
 import SegmentIcon from "../../components/Icons/SegmentIcon/SegmentIcon.vue";
 import SegmentModal from "../../components/SegmentModal/SegmentModal.vue";

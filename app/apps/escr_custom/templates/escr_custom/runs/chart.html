@@ -1,0 +1,51 @@
+{% load i18n l10n escr_ui %}
+{% comment %}
+A run's curves: one axis, a line per series (at most two: the second dashed),
+an epoch's figures on hover or focus (the arrow keys move along, see
+front/custom/charts.js). Takes chart (escr_custom.runs.display.chart), title,
+icon and id. Styles: front/custom/training.css.
+{% endcomment %}
+<section class="escr-tile escr-run-chart" aria-labelledby="{{ id }}">
+    <div class="escr-tile-head">
+        <h2 class="escr-tile-title" id="{{ id }}"><span class="escr-tile-icon">{% icon icon %}</span>{{ title }}</h2>
+    </div>
+    {% if chart %}
+    <ul class="escr-run-legend">
+        {% for series in chart.series %}
+        <li class="escr-run-key escr-run-key--{{ series.index }}"><span class="escr-run-swatch" aria-hidden="true"></span>{{ series.label }}{% if series.last %} <strong>{{ series.last }}</strong>{% endif %}</li>
+        {% endfor %}
+    </ul>
+    <div class="escr-run-plot-wrap">
+        <ol class="escr-chart-ticks" aria-hidden="true">
+            {% for tick in chart.ticks %}<li>{{ tick }}</li>{% endfor %}
+        </ol>
+        <div class="escr-run-plot">
+            <svg class="escr-run-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+                {% for series in chart.series %}<path class="escr-run-line escr-run-line--{{ series.index }}" d="{{ series.path }}"/>{% endfor %}
+            </svg>
+            <ol class="escr-run-cols" data-escr-chart aria-label="{% blocktrans %}{{ title }} per epoch{% endblocktrans %}">
+                {% for column in chart.columns %}
+                <li class="escr-run-col{% if column.best %} is-best{% endif %}{% if column.high %} is-high{% endif %}"
+                    style="--h: {{ column.top|unlocalize }}%" tabindex="{% if forloop.last %}0{% else %}-1{% endif %}"
+                    aria-label="{% blocktrans with epoch=column.epoch %}Epoch {{ epoch }}{% endblocktrans %}{% for point in column.points %}, {{ point.label }} {{ point.value }}{% endfor %}{% if column.best %}, {% trans 'best epoch' %}{% endif %}">
+                    {% for point in column.points %}<span class="escr-run-dot escr-run-dot--{{ point.index }}" style="--y: {{ point.y|unlocalize }}%"></span>{% endfor %}
+                    <span class="escr-chart-tip escr-run-tip" aria-hidden="true">
+                        <strong>{% blocktrans with epoch=column.epoch %}Epoch {{ epoch }}{% endblocktrans %}</strong>
+                        {% if column.best %}<span class="escr-chart-tip-date">{% trans "Best epoch: the model keeps this one" %}</span>{% endif %}
+                        {% for point in column.points %}
+                        <span class="escr-chart-tip-row"><span class="escr-run-swatch escr-run-key--{{ point.index }}"></span>{{ point.label }} <b>{{ point.value }}</b></span>
+                        {% endfor %}
+                    </span>
+                </li>
+                {% endfor %}
+            </ol>
+        </div>
+    </div>
+    <div class="escr-run-axis" aria-hidden="true">
+        <span>{% blocktrans with epoch=chart.first_epoch %}Epoch {{ epoch }}{% endblocktrans %}</span>
+        {% if chart.last_epoch != chart.first_epoch %}<span>{% blocktrans with epoch=chart.last_epoch %}Epoch {{ epoch }}{% endblocktrans %}</span>{% endif %}
+    </div>
+    {% else %}
+    <p class="escr-run-empty">{{ empty }}</p>
+    {% endif %}
+</section>

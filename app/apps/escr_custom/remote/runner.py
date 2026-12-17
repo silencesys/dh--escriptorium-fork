@@ -168,6 +168,10 @@ def make_reporter(api, run, folder):
 
         def __init__(self):
             self.sent = set()
+            self.started = None
+
+        def on_train_epoch_start(self, trainer, pl_module):
+            self.started = time.monotonic()
 
         def on_train_epoch_end(self, trainer, pl_module):
             files = []
@@ -175,12 +179,8 @@ def make_reporter(api, run, folder):
                 if path.name not in self.sent:
                     files.append(upload(api, run, path))
                     self.sent.add(path.name)
-            metrics = {}
-            for key, value in trainer.logged_metrics.items():
-                try:
-                    metrics[key] = float(value)
-                except (TypeError, ValueError):
-                    pass
+            seconds = time.monotonic() - self.started if self.started else None
+            metrics = bundle.epoch_metrics(trainer, seconds)
             log.info('Epoch %s: %s', trainer.current_epoch, metrics)
             stop_if_told(api.json('POST', f'run/{run}/epoch/', {
                 'epoch': int(trainer.current_epoch), 'metrics': metrics, 'files': files}))

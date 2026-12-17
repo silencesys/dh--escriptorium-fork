@@ -363,11 +363,11 @@ import {
     ImagesIcon,
     ListIcon,
     ManuscriptIcon,
+    PeopleIcon,
     PlusIcon,
+    SearchIcon,
     TrashIcon,
 } from "../../components/Icons/Lucide/icons";
-import PeopleIcon from "../../components/Icons/PeopleIcon/PeopleIcon.vue";
-import SearchIcon from "../../components/Icons/SearchIcon/SearchIcon.vue";
 import SearchPanel from "../../components/SearchPanel/SearchPanel.vue";
 import ShareModal from "../../components/SharePanel/ShareModal.vue";
 import SharePanel from "../../components/SharePanel/SharePanel.vue";

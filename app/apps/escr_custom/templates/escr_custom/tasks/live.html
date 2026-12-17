@@ -1,0 +1,26 @@
+{% comment %}
+While a training on RunPod runs, its parts of the page ([data-escr-live],
+data-active="true") are refreshed in place every 30 seconds, from the same
+page fetched again; they stop once nothing on the page runs.
+{% endcomment %}
+<script>
+(() => {
+    const live = () => document.querySelectorAll('[data-escr-live][data-active="true"]');
+    if (!live().length) return;
+    const timer = setInterval(async () => {
+        if (document.hidden) return;
+        try {
+            const response = await fetch(window.location.href, {credentials: "same-origin"});
+            if (!response.ok) return;
+            const page = new DOMParser().parseFromString(await response.text(), "text/html");
+            document.querySelectorAll("[data-escr-live]").forEach((part) => {
+                const fresh = page.querySelector(`[data-escr-live="${part.dataset.escrLive}"]`);
+                if (fresh) part.replaceWith(document.importNode(fresh, true));
+            });
+        } catch (error) {
+            return; // offline for a moment: next time
+        }
+        if (!live().length) clearInterval(timer);
+    }, 30000);
+})();
+</script>

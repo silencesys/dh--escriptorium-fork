@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .remote.models import RemoteTrainingJob
+from .runs.models import TrainingRun
 
 
 @admin.register(RemoteTrainingJob)
@@ -12,6 +13,20 @@ class RemoteTrainingJobAdmin(admin.ModelAdmin):
     list_filter = ('status',)
     search_fields = ('user__username', 'pod_id', 'task_id')
     exclude = ('token_hash',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(TrainingRun)
+class TrainingRunAdmin(admin.ModelAdmin):
+    """Read only: each training's epochs, as the training pages show them."""
+    list_display = ('pk', 'user', 'model_name', 'kind', 'status', 'best_metric', 'started_at', 'finished_at')
+    list_filter = ('status', 'kind')
+    search_fields = ('user__username', 'model_name', 'task_id')
 
     def has_add_permission(self, request):
         return False

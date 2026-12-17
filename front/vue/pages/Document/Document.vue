@@ -351,20 +351,23 @@ import EscrPage from "../Page/Page.vue";
 import EscrTags from "../../components/Tags/Tags.vue";
 import EscrTable from "../../components/Table/Table.vue";
 import ImportModal from "../../components/ImportModal/ImportModal.vue";
-import ModelsIcon from "../../components/Icons/ModelsIcon/ModelsIcon.vue";
 import ModelsPanel from "../../components/ModelsPanel/ModelsPanel.vue";
 import OntologyCard from "../../components/OntologyCard/OntologyCard.vue";
-import PeopleIcon from "../../components/Icons/PeopleIcon/PeopleIcon.vue";
 import QuickActionsPanel from "../../components/QuickActionsPanel/QuickActionsPanel.vue";
-import SearchIcon from "../../components/Icons/SearchIcon/SearchIcon.vue";
 import SearchPanel from "../../components/SearchPanel/SearchPanel.vue";
 import SegmentModal from "../../components/SegmentModal/SegmentModal.vue";
 import ShareModal from "../../components/SharePanel/ShareModal.vue";
 import SharePanel from "../../components/SharePanel/SharePanel.vue";
 import TaskDashboard from "./TaskDashboard.vue";
-import ToolsIcon from "../../components/Icons/ToolsIcon/ToolsIcon.vue";
 import TranscribeModal from "../../components/TranscribeModal/TranscribeModal.vue";
 import VerticalMenu from "../../components/VerticalMenu/VerticalMenu.vue";
+// the rail's items, in the main menu's outline style
+import {
+    ModelsIcon,
+    PeopleIcon,
+    SearchIcon,
+    ToolsIcon,
+} from "../../components/Icons/Lucide/icons";
 import lucideIcon from "../../components/Icons/Lucide/lucideIcon";
 import "../../components/Common/Card.css"
 import "../../components/Common/DetailHeader.css";

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% load i18n l10n timedelta escr_ui %}
+{% comment %}
+A training run (escr_custom.runs.views.RunDetail): its facts, its accuracy and
+loss per epoch, every epoch's figures and what it was asked for.
+Styles: front/custom/tasks.css and training.css.
+{% endcomment %}
+{% block head_title %}{{ training.name }}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-task escr-run">
+    <a class="escr-task-back" href="{% url 'training-runs' %}">{% icon "arrow-left" 14 %}{% trans "Training runs" %}</a>
+    <h1>{{ training.name }}{% if siblings %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h1>
+    <p class="escr-task-state">
+        <span class="escr-state escr-state--{{ training.state.key }}">{% icon training.state.icon 16 %}{{ training.state.label }}</span>
+        <span class="escr-task-sep" aria-hidden="true">·</span>
+        <span>{{ training.kind_label }}{% if training.run.architecture %} · {{ training.run.architecture }}{% endif %}</span>
+        <span class="escr-task-sep" aria-hidden="true">·</span>
+        <span>{% if training.remote %}{% icon "cloud" 14 %}{% else %}{% icon "server" 14 %}{% endif %} {{ training.where }}</span>
+        <span class="escr-task-sep" aria-hidden="true">·</span>
+        <time datetime="{{ training.run.started_at|date:'c' }}">{{ training.run.started_at|date:"M j, H:i" }}</time>
+        {% if report %}
+        <span class="escr-task-sep" aria-hidden="true">·</span>
+        <a href="{% url 'report-detail' report.pk %}">{% icon "file-text" 14 %}{% trans "Task report" %}</a>
+        {% endif %}
+    </p>
+    {% if siblings %}
+    <p class="escr-run-parts">{% trans "This training made its model in parts:" %}
+        {% for other in siblings %}<a href="{% url 'training-run' other.pk %}">{% blocktrans with part=other.part %}part {{ part }}{% endblocktrans %}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+
+    {% include "escr_custom/runs/summary.html" %}
+
+    {% if training.table %}
+    <section class="escr-run-epochs" aria-labelledby="escr-run-epochs-title">
+        <h2 id="escr-run-epochs-title">{% trans "Every epoch" %}</h2>
+        <div class="escr-run-table-wrap">
+            <table class="table escr-tasks-table escr-run-table">
+                <thead>
+                    <tr>
+                        <th class="escr-num">{% trans "Epoch" %}</th>
+                        {% for head in training.table_heads %}<th class="escr-num">{{ head }}</th>{% endfor %}
+                        <th class="escr-num">{% trans "Learning rate" %}</th>
+                        <th class="escr-num">{% trans "Time" %}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in training.table %}
+                    <tr{% if row.best %} class="is-best"{% endif %}>
+                        <td class="escr-num">{{ row.epoch }}{% if row.best %} <span class="escr-run-best" title="{% trans 'Best epoch' %}">{% icon "trophy" 12 %}<span class="sr-only">{% trans "best" %}</span></span>{% endif %}</td>
+                        {% for value in row.values %}<td class="escr-num">{% if value %}{{ value }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>{% endfor %}
+                        <td class="escr-num">{% if row.lr is not None %}{{ row.lr|stringformat:".2g" }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                        <td class="escr-num">{% if row.seconds %}{{ row.seconds|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if training.settings %}
+    <section class="escr-run-settings" aria-labelledby="escr-run-settings-title">
+        <h2 id="escr-run-settings-title">{% icon "sliders-horizontal" 16 %}{% trans "Settings" %}</h2>
+        <dl>
+            {% for label, value in training.settings %}
+            <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+            {% endfor %}
+        </dl>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

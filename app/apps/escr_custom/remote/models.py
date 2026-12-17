@@ -6,6 +6,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class RemoteTrainingJob(models.Model):
@@ -88,6 +89,43 @@ class RemoteTrainingJob(models.Model):
     def work_dir(self):
         """Where this training's bundles are written (served to its pod only)."""
         return os.path.join(settings.MEDIA_ROOT, 'remote-training', self.uid.hex)
+
+    # ---- what it costs and how far it got (My Tasks) ---------------------
+
+    def rented_seconds(self, now=None):
+        """How long its pod has been rented: from its creation until it was
+        terminated (or the training ended), or until now while it runs."""
+        if not self.pod_id or not self.pod_requested_at:
+            return 0
+        end = self.pod_released_at or (self.finished_at if self.is_final else None)
+        end = end or now or timezone.now()
+        return max((end - self.pod_requested_at).total_seconds(), 0)
+
+    def cost(self, now=None):
+        """What its pod cost, in USD, at RunPod's hourly rate; None without one."""
+        if self.pod_cost_per_hour is None:
+            return None
+        return self.rented_seconds(now) / 3600 * self.pod_cost_per_hour
+
+    def progress(self):
+        """The epochs its pod has reported: {'epochs', 'max_epochs', 'percent',
+        'scores', 'best', 'last'}; scores are the validation metric (0 to 1)
+        that picks the best model."""
+        scores = [event['metrics'].get('val_metric') for event in self.events
+                  if isinstance(event.get('metrics'), dict)]
+        scores = [score for score in scores if isinstance(score, (int, float))]
+        epochs = max((event['epoch'] + 1 for event in self.events), default=0)
+        max_epochs = (self.bundle or {}).get('max_epochs')
+        if not isinstance(max_epochs, int) or max_epochs <= 0:
+            max_epochs = None
+        return {
+            'epochs': epochs,
+            'max_epochs': max_epochs,
+            'percent': min(round(epochs * 100 / max_epochs, 1), 100) if max_epochs else None,
+            'scores': scores,
+            'best': max(scores) if scores else None,
+            'last': scores[-1] if scores else None,
+        }
 
     def new_token(self):
         """A token for the pod; only its hash is kept."""

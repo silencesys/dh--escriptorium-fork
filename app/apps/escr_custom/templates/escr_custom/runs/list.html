@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load i18n l10n timedelta escr_ui %}
+{% comment %}
+Training runs (escr_custom.runs.views.RunList): every training, newest first,
+with how far it got and its best score. Styles: front/custom/tasks.css and
+training.css.
+{% endcomment %}
+{% block head_title %}{% trans "Training runs" %}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-runs" data-escr-live="runs" data-active="{{ active|yesno:'true,false' }}">
+    <div class="escr-runs-head">
+        <h1>{% trans "Training runs" %}</h1>
+        <div class="escr-runs-actions">
+            {% if can_see_everyone %}
+            <a class="btn btn-secondary" href="?{% if not everyone %}all=1{% endif %}">{% if everyone %}{% trans "Only mine" %}{% else %}{% trans "Everyone's" %}{% endif %}</a>
+            {% endif %}
+            <a class="btn btn-primary" href="{% url 'training' %}">{% trans "Train a model" %}</a>
+        </div>
+    </div>
+    <p class="escr-tasks-note">{% icon "info" 14 %}{% trans "Each training's accuracy and loss, epoch by epoch, on this server or on a rented GPU. Trainings started before this page existed aren't listed." %}</p>
+
+    <section class="escr-tasks-list" aria-label="{% trans 'Training runs' %}">
+        <table class="table escr-tasks-table escr-runs-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Model" %}</th>
+                    <th>{% trans "State" %}</th>
+                    <th>{% trans "Progress" %}</th>
+                    <th class="escr-num">{% trans "Best" %}</th>
+                    <th>{% trans "Started" %}</th>
+                    <th>{% trans "Duration" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td class="escr-tasks-label"><a href="{% url 'training-run' row.run.pk %}">{{ row.name }}</a>{% if row.run.part > 1 %} <span class="escr-muted">{% blocktrans with part=row.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}
+                        <span class="escr-tasks-sub">{% if row.remote %}{% icon "cloud" 12 %}{% else %}{% icon "server" 12 %}{% endif %}{{ row.kind_label }}{% if row.run.architecture %} · {{ row.run.architecture }}{% endif %} · {{ row.where }}{% if everyone and row.run.user %} · {{ row.run.user.username }}{% endif %}</span></td>
+                    <td><span class="escr-state escr-state--{{ row.state.key }}">{% icon row.state.icon 14 %}{{ row.state.label }}</span></td>
+                    <td class="escr-runs-progress">
+                        {% if row.spark %}
+                        <span class="escr-runs-spark" role="img" aria-label="{% blocktrans with label=row.main_label|lower count epochs=row.epochs %}{{ label }} over {{ epochs }} epoch{% plural %}{{ label }} over {{ epochs }} epochs{% endblocktrans %}">{% for height in row.spark %}<span style="--h: {{ height|unlocalize }}%"></span>{% endfor %}</span>
+                        {% endif %}
+                        <span class="escr-runs-epochs">{% if row.max_epochs %}{% blocktrans with done=row.epochs max=row.max_epochs %}{{ done }} of up to {{ max }} epochs{% endblocktrans %}{% else %}{% blocktrans count done=row.epochs %}{{ done }} epoch{% plural %}{{ done }} epochs{% endblocktrans %}{% endif %}</span>
+                    </td>
+                    <td class="escr-num">{% if row.best %}{{ row.best }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td><time datetime="{{ row.run.started_at|date:'c' }}" title="{{ row.run.started_at }}">{{ row.run.started_at|date:"M j, H:i" }}</time></td>
+                    <td>{{ row.duration|format_timedelta }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="escr-tasks-empty">{% trans "No training recorded yet. Train a model and follow it here, epoch by epoch." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if page.has_other_pages %}
+        <nav class="escr-runs-pages" aria-label="{% trans 'Pages' %}">
+            {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if everyone %}&amp;all=1{% endif %}">{% icon "arrow-left" 14 %}{% trans "Newer" %}</a>{% endif %}
+            <span>{% blocktrans with n=page.number total=page.paginator.num_pages %}Page {{ n }} of {{ total }}{% endblocktrans %}</span>
+            {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if everyone %}&amp;all=1{% endif %}">{% trans "Older" %}</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}
+
+{% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

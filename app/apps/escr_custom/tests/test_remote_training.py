@@ -213,6 +213,14 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(ids, ['NVIDIA RTX A5000', 'NVIDIA RTX 4000 Ada Generation',
                                'NVIDIA RTX 4000 SFF Ada Generation', 'NVIDIA GeForce RTX 4090'])
 
+    def test_the_pods_job_id_reaches_the_runner_api(self):
+        from django.urls import resolve
+        job = Job(pk=7, user_id=1)
+        env = pod_body(job, 'job-token', timezone.now(), 'NVIDIA RTX A5000')['env']
+        # the very URL runner.py builds from ESCR_JOB
+        match = resolve(f"/api/custom/remote-training/runner/{env['ESCR_JOB']}/run/")
+        self.assertEqual(match.kwargs['uid'], job.uid)
+
     def test_pod_image_goes_with_the_server_image(self):
         from escr_custom.settings import pod_image
         self.assertEqual(pod_image('ghcr.io/o/r:sha-1234567'), 'ghcr.io/o/r:pod-sha-1234567')

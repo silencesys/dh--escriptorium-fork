@@ -106,3 +106,60 @@ def version_mismatch(server_json):
     here = versions()
     return ', '.join(f'{name} {here.get(name)} here, {version} on the server'
                      for name, version in sorted(server.items()) if here.get(name) != version)
+
+
+# ---- an epoch's figures --------------------------------------------------
+# Read the same way on the pod (runner.py sends them to the server) and on the
+# server for trainings on its own GPU (escr_custom/runs records them).
+
+# what the training's numbers say besides lightning's own metrics
+EXTRA_PREFIX = 'escr_'
+MAX_METRICS = 60
+
+
+def _number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float('inf') else None
+
+
+def _dataset_size(loader):
+    try:
+        return len(loader.dataset)
+    except Exception:
+        return None
+
+
+def epoch_metrics(trainer, seconds=None):
+    """An epoch's figures as plain numbers, read at `on_train_epoch_end`.
+
+    Lightning's logged metrics, then its callback metrics over them: at that
+    point only those hold the epoch's mean training loss (`train_loss`,
+    `train_loss_epoch`). Our own figures start with EXTRA_PREFIX: the epoch's
+    time, the learning rate, the dataset sizes and the epoch limit."""
+    metrics = {}
+    for source in (getattr(trainer, 'logged_metrics', None), getattr(trainer, 'callback_metrics', None)):
+        for key, value in dict(source or {}).items():
+            number = _number(value)
+            if number is not None and isinstance(key, str) and len(key) <= 64:
+                metrics[key] = number
+    extra = {'epoch_seconds': seconds}
+    try:
+        extra['lr'] = trainer.optimizers[0].param_groups[0]['lr']
+    except Exception:
+        pass
+    extra['max_epochs'] = getattr(trainer, 'max_epochs', None)
+    extra['train_samples'] = _dataset_size(getattr(trainer, 'train_dataloader', None))
+    val = getattr(trainer, 'val_dataloaders', None)
+    extra['val_samples'] = _dataset_size(val[0] if isinstance(val, (list, tuple)) and val else val)
+    for key, value in extra.items():
+        number = _number(value)
+        if number is not None:
+            metrics[EXTRA_PREFIX + key] = number
+    if len(metrics) > MAX_METRICS:
+        # step metrics first out: the epoch's figures matter
+        keep = sorted(metrics, key=lambda key: (key.endswith('_step'), key))[:MAX_METRICS]
+        metrics = {key: metrics[key] for key in keep}
+    return metrics

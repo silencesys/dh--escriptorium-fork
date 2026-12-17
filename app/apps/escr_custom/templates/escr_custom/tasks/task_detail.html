@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n timedelta escr_ui %}
+{% load i18n l10n timedelta escr_ui %}
 {% comment %}
 A task's page in the new UI (escr_custom.tasks.views.TaskDetail; the legacy UI
 keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
@@ -45,6 +45,30 @@ keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
         </div>
     </dl>
 
+    <section class="escr-task-details" aria-labelledby="escr-task-details-title">
+        <h2 id="escr-task-details-title" class="sr-only">{% trans "Details" %}</h2>
+        <dl>
+            {% if task_kind %}<div><dt>{% trans "Task" %}</dt><dd>{{ task_kind }}</dd></div>{% endif %}
+            {% if report.document %}<div><dt>{% trans "Document" %}</dt><dd><a href="{% url 'document-detail' report.document.pk %}">{{ report.document.name }}</a></dd></div>{% endif %}
+            {% if report.document_part %}<div><dt>{% trans "Image" %}</dt><dd>{{ report.document_part }}</dd></div>{% endif %}
+            {% if report.ocr_model %}<div><dt>{% trans "Model" %}</dt><dd>{{ report.ocr_model.name }}</dd></div>{% endif %}
+            {% if report.group %}<div><dt>{% trans "Part of" %}</dt><dd>{% blocktrans count n=report.group.taskreport_set.count %}a batch of {{ n }} task{% plural %}a batch of {{ n }} tasks{% endblocktrans %}</dd></div>{% endif %}
+            {% if report.task_id %}<div><dt>{% trans "Task ID" %}</dt><dd><code>{{ report.task_id }}</code></dd></div>{% endif %}
+        </dl>
+    </section>
+
+    {% for training in trainings %}
+    <section class="escr-task-training" aria-labelledby="escr-task-training-{{ training.run.pk }}">
+        <div class="escr-task-training-head">
+            <h2 id="escr-task-training-{{ training.run.pk }}">{% icon "activity" 16 %}{% trans "Training" %}{% if trainings|length > 1 %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h2>
+            <a href="{% url 'training-run' training.run.pk %}">{% trans "Every epoch and setting" %}</a>
+        </div>
+        {% include "escr_custom/runs/summary.html" %}
+    </section>
+    {% endfor %}
+
+    {% if rental %}{% include "escr_custom/tasks/rental_detail.html" %}{% endif %}
+
     <section class="escr-task-log" aria-labelledby="escr-task-log-title">
         <h2 id="escr-task-log-title">{% trans "Messages" %}</h2>
         {% if report.messages %}
@@ -55,3 +79,5 @@ keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
     </section>
 </div>
 {% endblock %}
+
+{% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

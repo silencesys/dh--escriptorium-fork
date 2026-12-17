@@ -15,5 +15,6 @@ urlpatterns = [
     path('api/custom/remote-training/', include('escr_custom.remote.urls')),
     path('quotas/', MyTasks.as_view()),
     path('quotas/<int:pk>/', TaskDetail.as_view()),
+    path('', include('escr_custom.runs.urls')),
     *upstream_urlpatterns,
 ]

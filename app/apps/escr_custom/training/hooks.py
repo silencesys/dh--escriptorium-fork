@@ -14,7 +14,9 @@ up in core.tasks at run time are wrapped:
 - recognition_batch_size: the training's own batch size, if chosen; else it
   follows that architecture, and leaves PP-OCR its own batch size (see
   OWN_BATCH_SIZE), with or without options;
-- KrakenTrainer: gets the epoch limits and the backbone freezing.
+- KrakenTrainer: gets the epoch limits and the backbone freezing, and (for
+  every training, with options or not) our recorder of each epoch's figures
+  (escr_custom/runs).
 
 Apart from that batch size, the wrapped names behave exactly like the
 originals when no options are set.
@@ -63,7 +65,7 @@ OWN_BATCH_SIZE = {
 
 # the running training's options and remote session (a worker process runs
 # one task at a time)
-_current = {'options': None, 'architecture': None, 'remote': None}
+_current = {'options': None, 'architecture': None, 'remote': None, 'task_id': None, 'kind': None}
 _installed = {'ok': False}
 
 
@@ -163,6 +165,9 @@ def _wrap_trainer(original):
             kwargs.update(settings)
             logger.info('Training with options %s', {k: v for k, v in options.items() if v})
         remote = remote_session()
+        from escr_custom.runs import recorder
+        recorder.begin(kwargs, _current['kind'], _current['task_id'], _current['architecture'],
+                       options, remote.job_pk if remote else None)
         if remote:
             if args:
                 raise RuntimeError('Upstream passes the trainer positional arguments: update '
@@ -178,7 +183,11 @@ def _wrap_trainer(original):
 @task_prerun.connect
 def _start(sender=None, task=None, kwargs=None, task_id=None, **_):
     name = getattr(task, 'name', None)
-    if name not in TRAINING_TASKS or not available():
+    if name not in TRAINING_TASKS:
+        return
+    # every training's epochs are recorded (escr_custom/runs)
+    _current['task_id'], _current['kind'] = task_id, TRAINING_TASKS[name]
+    if not available():
         return
     kwargs = kwargs or {}
     options = kwargs.get(OPTIONS_KWARG)
@@ -203,7 +212,10 @@ def _end(sender=None, task=None, state=None, retval=None, **_):
         return
     _current['options'] = None
     _current['architecture'] = None
+    task_id, _current['task_id'], _current['kind'] = _current['task_id'], None, None
     session, _current['remote'] = _current['remote'], None
+    from escr_custom.runs import recorder
+    recorder.finish(task_id, state, retval, canceled=bool(session and session.canceled))
     if session:
         from escr_custom.remote.models import RemoteTrainingJob as Job
         if session.canceled:

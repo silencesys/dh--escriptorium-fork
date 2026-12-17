@@ -137,12 +137,16 @@
 }
 
 /* expandable group (Tasks): chevron on the row, sub-items listed below it */
+/* stroke icons (Lucide): an active row's icon in the accent */
+.escr-global-nav .escr-globalnav-icon-active svg.escr-icon {
+    color: var(--primary);
+}
 .escr-global-nav .escr-nav-group-toggle .escr-nav-chevron {
-    width: 10px;
-    height: 6px;
+    width: 14px;
+    height: 14px;
     margin-left: auto;
     flex: none;
-    fill: var(--text3);
+    color: var(--text3);
     transition: transform 0.15s ease;
 }
 .escr-global-nav .escr-nav-group-toggle .escr-nav-chevron--open {

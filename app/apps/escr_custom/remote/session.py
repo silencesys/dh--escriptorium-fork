@@ -179,7 +179,8 @@ def pod_body(job, token, deadline, gpu_id, cloud=None):
         'ports': [],
         'env': {
             'ESCR_SERVER': settings.REMOTE_TRAINING_SERVER_URL,
-            'ESCR_JOB': job.uid.hex,
+            # as the runner's URLs take it (runner/<uuid:uid>/...: with dashes)
+            'ESCR_JOB': str(job.uid),
             'ESCR_JOB_TOKEN': token,
             'ESCR_DEADLINE': str(int(deadline.timestamp())),
             'ESCR_IDLE_SECONDS': str(IDLE_SECONDS),
@@ -321,7 +322,9 @@ class Session:
                 tar.add(source, arcname=arcname, recursive=False)
         logger.info('Remote training %s: run %s bundle of %s files, %.1f MB',
                     job.pk, run, len(packer.files), os.path.getsize(path) / 1e6)
-        return {'name': name, 'size': os.path.getsize(path), 'sha256': file_digest(path)}
+        return {'name': name, 'size': os.path.getsize(path), 'sha256': file_digest(path),
+                # for My Tasks: how far the training may go
+                'kind': self.kind, 'max_epochs': trainer_kwargs.get('max_epochs')}
 
     def _start_pod(self, job):
         """Asks RunPod for a pod on the first of our GPUs it has free, in the
@@ -443,8 +446,13 @@ class Session:
             return
         status = (pod or {}).get('status', 'TERMINATED')
         if status in ('EXITED', 'ERROR', 'TERMINATED'):
-            if self._job().run_state == Job.RUN_DONE:
+            current = self._job()
+            if current.run_state == Job.RUN_DONE:
                 return  # it finished and left in the meantime
+            if current.pod_seen_at is None:
+                raise RemoteTrainingError(
+                    f'The GPU pod stopped ({status.lower()}) without ever reaching this server '
+                    f'({settings.REMOTE_TRAINING_SERVER_URL}): check that the pod can reach it.')
             raise RemoteTrainingError(f'The GPU pod stopped ({status.lower()}) before the '
                                       'training ended.')
 
