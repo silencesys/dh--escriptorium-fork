@@ -57,17 +57,18 @@ keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
         </dl>
     </section>
 
+    {% if rental %}{% include "escr_custom/tasks/rental_detail.html" %}{% endif %}
+
     {% for training in trainings %}
     <section class="escr-task-training" aria-labelledby="escr-task-training-{{ training.run.pk }}">
         <div class="escr-task-training-head">
             <h2 id="escr-task-training-{{ training.run.pk }}">{% icon "activity" 16 %}{% trans "Training" %}{% if trainings|length > 1 %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h2>
-            <a href="{% url 'training-run' training.run.pk %}">{% trans "Every epoch and setting" %}</a>
+            <a href="{% url 'training-runs' %}">{% trans "All training runs" %}</a>
         </div>
         {% include "escr_custom/runs/summary.html" %}
+        {% include "escr_custom/runs/report.html" %}
     </section>
     {% endfor %}
-
-    {% if rental %}{% include "escr_custom/tasks/rental_detail.html" %}{% endif %}
 
     <section class="escr-task-log" aria-labelledby="escr-task-log-title">
         <h2 id="escr-task-log-title">{% trans "Messages" %}</h2>

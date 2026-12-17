@@ -233,7 +233,8 @@ def train(api, run, size, sha256):
 
     checkpoint = ModelCheckpoint(dirpath=str(checkpoints), **spec['checkpoint'])
     trainer = KrakenTrainer(accelerator='gpu', devices=[0],
-                            callbacks=[checkpoint, make_reporter(api, run, checkpoints)],
+                            callbacks=[checkpoint, bundle.training_accuracy(),
+                                       make_reporter(api, run, checkpoints)],
                             **spec['trainer'])
     log.info('Run %s: training %s on %s', run, type(module).__name__, torch.cuda.get_device_name(0))
     trainer.fit(module, data_module)

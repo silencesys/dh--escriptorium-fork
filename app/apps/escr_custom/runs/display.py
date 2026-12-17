@@ -32,15 +32,34 @@ REPORT_STATUS = {
     TaskReport.WORKFLOW_STATE_CANCELED: TrainingRun.CANCELED,
 }
 
-# (metric, label, as percent) per chart and kind; at most two series a chart
-ACCURACY = {
-    'recognition': (('val_accuracy', _('Character accuracy')),
-                    ('val_word_accuracy', _('Word accuracy'))),
-    'segmentation': (('val_mean_iu', _('Mean IoU')),
-                     ('val_bl_f1', _('Baseline F1'))),
+# The main chart per kind, at most two series: a recognition model's learning
+# curve as Transkribus draws it, its CER on the validation and on the training
+# lines (lower is better: from kraken's character accuracy, and ours on a
+# sample of training lines, remote/bundle.py); a segmentation model's scores
+# (higher is better).
+# (series, scale): scale is 'error' (from 0, lower is better) or 'score'.
+MAIN = {
+    'recognition': ((('cer', _('Validation')), ('train_cer', _('Training'))), 'error'),
+    'segmentation': ((('val_mean_iu', _('Mean IoU')), ('val_bl_f1', _('Baseline F1'))), 'score'),
 }
-FALLBACK_ACCURACY = (('val_metric', _('Validation score')),)
+FALLBACK_MAIN = ((('val_metric', _('Validation score')),), 'score')
+MAIN_TITLE = {
+    'recognition': _('Learning curve (CER)'),
+    'segmentation': _('Validation scores'),
+}
+LONG_LABEL = {
+    'cer': _('Character error rate (CER)'),
+    'wer': _('Word error rate (WER)'),
+}
+SHORT_LABEL = {'cer': _('CER'), 'train_cer': _('Training CER'), 'wer': _('WER')}
+# the table's columns besides the main chart's and the losses
+MORE_COLUMNS = {'recognition': (('wer', _('WER')),)}
 LOSS = (('train_loss', _('Training loss')), ('val_loss', _('Validation loss')))
+# error rates: the kraken accuracy they are the complement of
+ERRORS = {'cer': ('val_accuracy', 'val_metric'), 'wer': ('val_word_accuracy',),
+          'train_cer': ('train_accuracy',)}
+# figures closer than this (0.5 points) are no change
+SAME = 0.005
 
 
 def status_of(run, report=None, now=None):
@@ -60,6 +79,9 @@ def metric(entry, key):
     metrics = entry.get('metrics') or {}
     if key == 'train_loss':
         value = metrics.get('train_loss_epoch', metrics.get('train_loss'))
+    elif key in ERRORS:
+        accuracy = next((metrics[k] for k in ERRORS[key] if isinstance(metrics.get(k), (int, float))), None)
+        value = 1 - accuracy if accuracy is not None else None
     else:
         value = metrics.get(key)
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
@@ -76,9 +98,14 @@ def nice(value, up=True):
     return value
 
 
-def axis(values, percent):
+def axis(values, percent, scale='score'):
     """(low, high, ticks) for the plot."""
-    if percent:
+    if percent and scale == 'error':
+        # from 0, up to a round ceiling over the worst epoch
+        low = 0
+        high = next(top for top in (0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1) if top >= max(values))
+        step = high / 2
+    elif percent:
         # zoomed in on high scores, on a floor that keeps the ticks round
         low = next(floor for floor in (0.9, 0.8, 0.6, 0) if floor <= min(values))
         high = 1
@@ -92,20 +119,20 @@ def axis(values, percent):
 
 def tick_label(value, percent):
     if percent:
-        return f'{value * 100:.0f}%'
+        return f'{value * 100:.3g}%'
     if value >= 100:
         return f'{value:.0f}'
     return f'{value:.3g}'
 
 
-def chart(run, entries, series, percent, best_epoch=None):
+def chart(run, entries, series, percent, best_epoch=None, scale='score'):
     """A chart: {series: [{key, label, path, last}], ticks, columns} or None."""
     found = [(key, label, [metric(entry, key) for entry in entries]) for key, label in series]
     found = [(key, label, values) for key, label, values in found if any(v is not None for v in values)]
     if not found:
         return None
     every = [v for _key, _label, values in found for v in values if v is not None]
-    low, high, ticks = axis(every, percent)
+    low, high, ticks = axis(every, percent, scale)
     span = (high - low) or 1
     count = len(entries)
 
@@ -173,9 +200,12 @@ def run_display(run, report=None, now=None, charts=True):
     remaining = None
     if status == TrainingRun.RUNNING and max_epochs and per_epoch and epochs < max_epochs:
         remaining = timedelta(seconds=round((max_epochs - epochs) * per_epoch))
-    accuracy_series = ACCURACY.get(run.kind, FALLBACK_ACCURACY)
+    main_series, scale = MAIN.get(run.kind, FALLBACK_MAIN)
+    if entries and all(metric(e, main_series[0][0]) is None for e in entries):
+        # a training that reported only kraken's generic score
+        main_series, scale = FALLBACK_MAIN
     last = entries[-1] if entries else None
-    main_key = accuracy_series[0][0]
+    main_key = main_series[0][0]
     losses = [v for v in (metric(e, 'train_loss') for e in entries) if v is not None]
     best_entry = next((e for e in entries if e['epoch'] == run.best_epoch), None)
     job = run.remote_job
@@ -199,35 +229,93 @@ def run_display(run, report=None, now=None, charts=True):
         'best_epoch': run.best_epoch + 1 if run.best_epoch is not None else None,
         'best_main': format_value(metric(best_entry, main_key), True) if best_entry else None,
         'last_main': format_value(metric(last, main_key), True) if last else None,
-        'main_label': accuracy_series[0][1],
+        'main_label': LONG_LABEL.get(main_key, main_series[0][1]),
+        'main_short': SHORT_LABEL.get(main_key, main_series[0][1]),
+        'verdict': verdict(entries, main_key, scale == 'error', status == TrainingRun.RUNNING),
+        'lower_is_better': scale == 'error',
+        'main_title': MAIN_TITLE.get(run.kind, _('Validation')),
         'loss_last': format_value(losses[-1], False) if losses else None,
         'loss_min': format_value(min(losses), False) if losses else None,
         'lr': last.get('lr') if last else None,
         'samples': (run.train_samples, run.val_samples),
         'settings': settings_display(run.settings),
         'cost': job.cost(now) if job else None,
-        'spark': spark(entries, main_key),
+        'spark': spark(entries, main_key, scale),
     }
     if charts:
-        display['accuracy_chart'] = chart(run, entries, accuracy_series, True, run.best_epoch) \
-            or chart(run, entries, FALLBACK_ACCURACY, True, run.best_epoch)
+        display['accuracy_chart'] = chart(run, entries, main_series, True, run.best_epoch, scale)
         display['loss_chart'] = chart(run, entries, LOSS, False)
+        columns = [*main_series, *MORE_COLUMNS.get(run.kind, ())]
         display['table'] = [{
             'epoch': e['epoch'] + 1,
             'best': e['epoch'] == run.best_epoch,
-            'values': [format_value(metric(e, k), True) for k, _l in accuracy_series]
+            'values': [format_value(metric(e, k), True) for k, _l in columns]
             + [format_value(metric(e, k), False) for k, _l in LOSS],
             'lr': e.get('lr'),
             'seconds': timedelta(seconds=round(e['seconds'])) if isinstance(e.get('seconds'), (int, float)) else None,
         } for e in reversed(entries)]
-        display['table_heads'] = [label for _k, label in accuracy_series] + [label for _k, label in LOSS]
+        display['table_heads'] = [SHORT_LABEL.get(k, label) for k, label in columns] + [label for _k, label in LOSS]
     return display
 
 
-def spark(entries, key):
-    """The main score per epoch, as bar heights for a list row (last 40)."""
+def points(value):
+    return f'{value * 100:.1f}'
+
+
+def verdict(entries, key, lower_is_better, running):
+    """Whether the training still improves, from its main figure (and, for a
+    recognition model, its training CER): {level, icon, text} or None."""
+    known = [(e, metric(e, key)) for e in entries]
+    known = [(e, v) for e, v in known if v is not None]
+    if len(known) < 2:
+        return None
+    sign = 1 if lower_is_better else -1
+    best_entry, best = min(known, key=lambda item: sign * item[1])
+    last_entry, last = known[-1]
+    best_epoch, since = best_entry['epoch'] + 1, last_entry['epoch'] - best_entry['epoch']
+    train_best, train_last = metric(best_entry, 'train_cer'), metric(last_entry, 'train_cer')
+    if since >= 3 and train_best is not None and train_last is not None \
+            and train_last < train_best - SAME and sign * (last - best) > SAME:
+        return {'level': 'warning', 'icon': 'triangle-exclamation-point', 'text': _(
+            'Signs of overfitting: since epoch %(epoch)s, the training CER fell from %(train_best)s%% to '
+            '%(train_last)s%% while the validation CER rose from %(best)s%% to %(last)s%%. The model keeps '
+            'epoch %(epoch)s.') % {'epoch': best_epoch, 'train_best': points(train_best),
+                                   'train_last': points(train_last), 'best': points(best), 'last': points(last)}}
+    if since >= 3:
+        text = _('Levelling off: no better epoch for %(count)s epochs, since epoch %(epoch)s. kraken stops '
+                 'a training once it stops improving.') if running else _(
+            'It stopped improving after epoch %(epoch)s, the one the model keeps.')
+        return {'level': 'neutral', 'icon': 'minus', 'text': text % {'count': since, 'epoch': best_epoch}}
+    earlier = known[max(0, len(known) - 6)][1]
+    gain = sign * (earlier - best)
+    if gain <= SAME:
+        return None
+    span = min(5, len(known) - 1)
+    text = _('Improving: epoch %(epoch)s is the best so far, %(gain)s points better than %(span)s epochs '
+             'before.') if running else _('It was still improving when it ended: epoch %(epoch)s, its best, '
+                                          'was %(gain)s points better than %(span)s epochs before.')
+    return {'level': 'good', 'icon': 'trending-down' if lower_is_better else 'trending-up',
+            'text': text % {'epoch': best_epoch, 'gain': points(gain), 'span': span}}
+
+
+def spark(entries, key, scale='score'):
+    """The main figure per epoch for a list row (last 40 epochs): an SVG path
+    in a 100 x 100 box, on the run page's axis."""
     values = [metric(e, key) for e in entries][-40:]
-    return [round(v * 100, 1) if v is not None else 0 for v in values]
+    known = [v for v in values if v is not None]
+    if len(known) < 2:
+        return None
+    low, high, _ticks = axis(known, True, scale)
+    span = (high - low) or 1
+    points, pen_up = [], True
+    for n, value in enumerate(values):
+        if value is None:
+            pen_up = True
+            continue
+        y = 100 - max(0, min(100, (value - low) * 100 / span))
+        points.append(f'{"M" if pen_up else "L"}{n * 100 / (len(values) - 1):.1f} {y:.1f}')
+        pen_up = False
+    return ' '.join(points)
 
 
 LABELS = {

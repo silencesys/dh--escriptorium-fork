@@ -405,7 +405,7 @@ html:has(#main.escr-vue-enabled) .escr-view-switch input:not(:checked) + :is(lab
 }
 html:has(#main.escr-vue-enabled) .escr-view-switch input:checked + :is(label, div > label) {
     background-color: var(--background1);
-    color: var(--text1);
+    color: var(--primary);
     box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 html:has(#main.escr-vue-enabled) .escr-view-switch input:focus-visible + :is(label, div > label) {

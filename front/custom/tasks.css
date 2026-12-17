@@ -108,8 +108,8 @@ html:has(#main.escr-vue-enabled) .escr-tile-icon {
     width: 28px;
     height: 28px;
     border-radius: 8px;
-    background-color: var(--background2);
-    color: var(--text1);
+    background-color: var(--selected-background);
+    color: var(--primary);
 }
 html:has(#main.escr-vue-enabled) .escr-tile-aside {
     margin: 0;
@@ -812,28 +812,6 @@ html:has(#main.escr-vue-enabled) .escr-task-rental-note[data-level="critical"] {
 }
 html:has(#main.escr-vue-enabled) .escr-task-rental .escr-task-facts {
     margin-bottom: 16px;
-}
-html:has(#main.escr-vue-enabled) .escr-task-rental-chart {
-    display: flex;
-    flex-flow: column;
-    margin: 0 0 32px;
-    padding: 14px 18px 16px;
-    border: 1px solid var(--divider);
-    border-radius: 12px;
-    background-color: var(--background1);
-}
-html:has(#main.escr-vue-enabled) .escr-task-rental-chart-title {
-    margin: 0;
-    color: var(--text2);
-    font-size: 12px;
-    font-weight: 600;
-}
-html:has(#main.escr-vue-enabled) .escr-task-rental-chart .escr-spark {
-    height: 72px;
-}
-/* the best epoch, the one kept: a darker step of the accent */
-html:has(#main.escr-vue-enabled) .escr-spark-bar.is-best {
-    background-color: color-mix(in srgb, var(--primary) 70%, var(--text1));
 }
 html:has(#main.escr-vue-enabled) .escr-task-log h2 {
     margin: 0 0 12px;

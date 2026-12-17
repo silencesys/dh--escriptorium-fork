@@ -1,12 +1,15 @@
 """
-Training runs (/training/runs/) and a run's page (/training/runs/<pk>/): each
-training's accuracy and loss, epoch by epoch (escr_custom/runs/models.py).
+Training runs (/training/runs/): every training, with its learning curve
+(escr_custom/runs/models.py). A training's full report is its task's page
+(escr_custom.tasks.views.TaskDetail); /training/runs/<pk>/ sends there, and
+shows the report itself only for a run without a task report of its user's.
 
 A user sees their own runs; staff can see anyone's (?all=1 on the list).
 """
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.http import Http404
+from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.generic import TemplateView
 
@@ -30,6 +33,12 @@ def reports_of(runs):
     return {report.task_id: report for report in TaskReport.objects.filter(task_id__in=task_ids)}
 
 
+def report_page(report, user):
+    """The task page holding the run's report, if the user may open it (it
+    lists only their own tasks)."""
+    return report.pk if report and report.user_id == user.pk else None
+
+
 class RunList(LoginRequiredMixin, TemplateView):
     template_name = 'escr_custom/runs/list.html'
 
@@ -42,8 +51,7 @@ class RunList(LoginRequiredMixin, TemplateView):
         now = timezone.now()
         rows = [run_display(run, reports.get(run.task_id), now, charts=False) for run in page.object_list]
         for row in rows:
-            report = reports.get(row['run'].task_id)
-            row['report_pk'] = report.pk if report else None
+            row['report_pk'] = report_page(reports.get(row['run'].task_id), self.request.user)
         context.update({
             'page': page,
             'rows': rows,
@@ -58,12 +66,20 @@ class RunList(LoginRequiredMixin, TemplateView):
 class RunDetail(LoginRequiredMixin, TemplateView):
     template_name = 'escr_custom/runs/detail.html'
 
-    def get_context_data(self, pk, **kwargs):
-        context = super().get_context_data(**kwargs)
-        run = visible_runs(self.request, everyone=True).filter(pk=pk).first()
-        if run is None or (run.user_id != self.request.user.pk and not self.request.user.is_staff):
+    def get(self, request, pk, **kwargs):
+        run = visible_runs(request, everyone=True).filter(pk=pk).first()
+        if run is None or (run.user_id != request.user.pk and not request.user.is_staff):
             raise Http404
         report = TaskReport.objects.filter(task_id=run.task_id).first() if run.task_id else None
+        report_pk = report_page(report, request.user)
+        if report_pk:
+            return redirect('report-detail', report_pk)
+        self.run, self.report = run, report
+        return super().get(request, pk=pk, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        run, report = self.run, self.report
         context.update({
             'training': run_display(run, report),
             'report': report,

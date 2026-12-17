@@ -84,7 +84,7 @@
 <script>
 import { Menu as VMenu, VTooltip } from "floating-vue";
 import { mapActions, mapState } from "vuex";
-import ChevronDownIcon from "../Icons/ChevronDownIcon/ChevronDownIcon.vue";
+import { ChevronDownIcon } from "../Icons/Lucide/icons";
 import { navState } from "../GlobalNavigation/navState";
 import "./Sidebar.css";
 

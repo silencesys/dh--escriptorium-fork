@@ -19,10 +19,6 @@ Styles: front/custom/tasks.css and training.css.
         <span>{% if training.remote %}{% icon "cloud" 14 %}{% else %}{% icon "server" 14 %}{% endif %} {{ training.where }}</span>
         <span class="escr-task-sep" aria-hidden="true">·</span>
         <time datetime="{{ training.run.started_at|date:'c' }}">{{ training.run.started_at|date:"M j, H:i" }}</time>
-        {% if report %}
-        <span class="escr-task-sep" aria-hidden="true">·</span>
-        <a href="{% url 'report-detail' report.pk %}">{% icon "file-text" 14 %}{% trans "Task report" %}</a>
-        {% endif %}
     </p>
     {% if siblings %}
     <p class="escr-run-parts">{% trans "This training made its model in parts:" %}
@@ -32,44 +28,7 @@ Styles: front/custom/tasks.css and training.css.
 
     {% include "escr_custom/runs/summary.html" %}
 
-    {% if training.table %}
-    <section class="escr-run-epochs" aria-labelledby="escr-run-epochs-title">
-        <h2 id="escr-run-epochs-title">{% trans "Every epoch" %}</h2>
-        <div class="escr-run-table-wrap">
-            <table class="table escr-tasks-table escr-run-table">
-                <thead>
-                    <tr>
-                        <th class="escr-num">{% trans "Epoch" %}</th>
-                        {% for head in training.table_heads %}<th class="escr-num">{{ head }}</th>{% endfor %}
-                        <th class="escr-num">{% trans "Learning rate" %}</th>
-                        <th class="escr-num">{% trans "Time" %}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for row in training.table %}
-                    <tr{% if row.best %} class="is-best"{% endif %}>
-                        <td class="escr-num">{{ row.epoch }}{% if row.best %} <span class="escr-run-best" title="{% trans 'Best epoch' %}">{% icon "trophy" 12 %}<span class="sr-only">{% trans "best" %}</span></span>{% endif %}</td>
-                        {% for value in row.values %}<td class="escr-num">{% if value %}{{ value }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>{% endfor %}
-                        <td class="escr-num">{% if row.lr is not None %}{{ row.lr|stringformat:".2g" }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
-                        <td class="escr-num">{% if row.seconds %}{{ row.seconds|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-    {% endif %}
-
-    {% if training.settings %}
-    <section class="escr-run-settings" aria-labelledby="escr-run-settings-title">
-        <h2 id="escr-run-settings-title">{% icon "sliders-horizontal" 16 %}{% trans "Settings" %}</h2>
-        <dl>
-            {% for label, value in training.settings %}
-            <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
-            {% endfor %}
-        </dl>
-    </section>
-    {% endif %}
+    {% include "escr_custom/runs/report.html" %}
 </div>
 {% endblock %}
 

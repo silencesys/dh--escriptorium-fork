@@ -35,16 +35,17 @@ training.css.
             <tbody>
                 {% for row in rows %}
                 <tr>
-                    <td class="escr-tasks-label"><a href="{% url 'training-run' row.run.pk %}">{{ row.name }}</a>{% if row.run.part > 1 %} <span class="escr-muted">{% blocktrans with part=row.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}
+                    <td class="escr-tasks-label"><a href="{% if row.report_pk %}{% url 'report-detail' row.report_pk %}{% else %}{% url 'training-run' row.run.pk %}{% endif %}">{{ row.name }}</a>{% if row.run.part > 1 %} <span class="escr-muted">{% blocktrans with part=row.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}
                         <span class="escr-tasks-sub">{% if row.remote %}{% icon "cloud" 12 %}{% else %}{% icon "server" 12 %}{% endif %}{{ row.kind_label }}{% if row.run.architecture %} · {{ row.run.architecture }}{% endif %} · {{ row.where }}{% if everyone and row.run.user %} · {{ row.run.user.username }}{% endif %}</span></td>
                     <td><span class="escr-state escr-state--{{ row.state.key }}">{% icon row.state.icon 14 %}{{ row.state.label }}</span></td>
                     <td class="escr-runs-progress">
                         {% if row.spark %}
-                        <span class="escr-runs-spark" role="img" aria-label="{% blocktrans with label=row.main_label|lower count epochs=row.epochs %}{{ label }} over {{ epochs }} epoch{% plural %}{{ label }} over {{ epochs }} epochs{% endblocktrans %}">{% for height in row.spark %}<span style="--h: {{ height|unlocalize }}%"></span>{% endfor %}</span>
+                        <svg class="escr-runs-spark" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" focusable="false"
+                             aria-label="{% blocktrans with label=row.main_short count epochs=row.epochs %}{{ label }} over {{ epochs }} epoch{% plural %}{{ label }} over {{ epochs }} epochs{% endblocktrans %}"><path d="{{ row.spark }}"/></svg>
                         {% endif %}
                         <span class="escr-runs-epochs">{% if row.max_epochs %}{% blocktrans with done=row.epochs max=row.max_epochs %}{{ done }} of up to {{ max }} epochs{% endblocktrans %}{% else %}{% blocktrans count done=row.epochs %}{{ done }} epoch{% plural %}{{ done }} epochs{% endblocktrans %}{% endif %}</span>
                     </td>
-                    <td class="escr-num">{% if row.best %}{{ row.best }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td class="escr-num">{% if row.best_main %}{{ row.best_main }} <span class="escr-muted">{{ row.main_short }}</span>{% else %}<span class="escr-muted">—</span>{% endif %}</td>
                     <td><time datetime="{{ row.run.started_at|date:'c' }}" title="{{ row.run.started_at }}">{{ row.run.started_at|date:"M j, H:i" }}</time></td>
                     <td>{{ row.duration|format_timedelta }}</td>
                 </tr>

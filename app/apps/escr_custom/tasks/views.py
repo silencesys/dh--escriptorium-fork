@@ -120,20 +120,16 @@ RENTAL_STATES = {
 RENTALS_SHOWN = 5
 
 
-def as_percent(score):
-    """A validation score (0 to 1) in percent."""
-    if score is None:
-        return None
-    return round(score * 100, 1) if score <= 1 else round(score, 1)
-
-
 def rental_display(job, now, report_pk=None):
     """A training on RunPod for My Tasks and its task's page: its GPU, cost
-    and progress."""
+    and progress (its learning curve is its training run's)."""
     key, icon, label = RENTAL_STATES.get(job.status, RENTAL_STATES[Job.CANCELED])
     progress = job.progress()
+    best = progress['best']
     recognition = (job.bundle or {}).get('kind') != 'segmentation'
-    peak = max(progress['scores'], default=0)
+    if best is not None and best <= 1:
+        # kraken's validation score: recognition's is its accuracy, shown as its complement, the CER
+        best = round((1 - best if recognition else best) * 100, 1)
     return {
         'job': job,
         'name': job.model.name if job.model else _('Deleted model'),
@@ -148,14 +144,8 @@ def rental_display(job, now, report_pk=None):
         'cost': job.cost(now),
         'rented': timedelta(seconds=round(job.rented_seconds(now))),
         'progress': progress,
-        'best': as_percent(progress['best']),
-        'last': as_percent(progress['last']),
-        'score_label': _('accuracy') if recognition else _('score'),
-        # the validation score per epoch, against 100% (or the highest, above 1)
-        'bars': [{'epoch': n + 1, 'score': as_percent(score),
-                  'height': percent(score, max(peak, 1)),
-                  'best': score == progress['best']}
-                 for n, score in enumerate(progress['scores'])],
+        'best': best,
+        'score_label': 'CER' if recognition else _('score'),
     }
 
 
@@ -183,7 +173,19 @@ class MyTasks(NewUITemplateMixin, ReportList):
         context.update(self.activity(context))
         context.update(self.disk(context))
         context.update(self.rentals(context))
+        self.trainings(context)
         return context
+
+    def trainings(self, context):
+        """Each training task of the list with its run (the last part): its
+        epochs and best score."""
+        reports = {report.task_id: report for report in context['object_list'] if report.task_id}
+        runs = TrainingRun.objects.filter(task_id__in=reports).select_related('model', 'remote_job') \
+            .order_by('task_id', 'part')
+        now = timezone.now()
+        for run in runs:
+            report = reports[run.task_id]
+            report.training = run_display(run, report, now, charts=False)
 
     def rentals(self, context):
         """The user's trainings on RunPod: what the GPUs cost over the last

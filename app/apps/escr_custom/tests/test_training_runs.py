@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from django.urls import reverse
 from django.utils import timezone
-from escr_custom.remote.bundle import epoch_metrics
+from escr_custom.remote.bundle import TRAIN_ACCURACY, epoch_metrics, training_accuracy
 from escr_custom.runs import recorder
 from escr_custom.runs.display import chart, run_display, status_of
 from escr_custom.runs.models import TrainingRun
@@ -46,6 +46,17 @@ class RecorderTestCase(CoreFactoryTestCase):
         self.assertEqual(metrics['val_accuracy'], 0.5)
         self.assertEqual(metrics['escr_epoch_seconds'], 12.0)
         self.assertEqual(metrics['escr_max_epochs'], 20)
+
+    def test_training_accuracy_leaves_other_trainings_alone(self):
+        logged = []
+        module = type('Segmenter', (), {'log': lambda self, *args, **kwargs: logged.append(args)})()
+        trainer = type('Trainer', (), {'sanity_checking': False, 'datamodule': object()})()
+        callback = training_accuracy()
+        callback.on_validation_epoch_end(trainer, module)
+        callback.on_validation_epoch_end(trainer, module)
+        self.assertTrue(callback.off)
+        self.assertEqual(logged, [])
+        self.assertEqual(TRAIN_ACCURACY, 'train_accuracy')
 
     def test_a_training_task_records_its_epochs(self):
         kwargs = {'max_epochs': 20, 'callbacks': [Feedback(None)]}
@@ -94,19 +105,42 @@ class DisplayTestCase(CoreFactoryTestCase):
         run.started_at = run.updated_at = timezone.now()
         run.epochs = [{'epoch': n, 'seconds': 60, 'metrics': {
             'val_accuracy': 0.9 + n / 100, 'val_word_accuracy': 0.8, 'val_metric': 0.9 + n / 100,
-            'train_loss_epoch': 5 - n}} for n in range(epochs)]
+            'train_accuracy': 0.95 + n / 100, 'train_loss_epoch': 5 - n}} for n in range(epochs)]
         return run
 
     def test_charts_and_figures(self):
         display = run_display(self.run_with(4, best_epoch=3, best_metric=0.93))
         accuracy = display['accuracy_chart']
-        self.assertEqual([s['label'] for s in accuracy['series']], ['Character accuracy', 'Word accuracy'])
-        # the accuracy axis starts near the lowest figure
-        self.assertEqual(accuracy['ticks'], ['100%', '90%', '80%'])
+        # recognition's learning curve: its CER on validation and training lines, from 0 up
+        self.assertEqual([s['label'] for s in accuracy['series']], ['Validation', 'Training'])
+        self.assertEqual(accuracy['ticks'], ['10%', '5%', '0%'])
         self.assertTrue(accuracy['columns'][3]['best'])
+        self.assertEqual((display['best_main'], display['main_short']), ('7.0%', 'CER'))
+        self.assertEqual(display['table_heads'][:3], ['CER', 'Training CER', 'WER'])
+        self.assertEqual(display['verdict']['level'], 'good')
         self.assertEqual(display['loss_chart']['ticks'], ['5', '2.5', '0'])
         self.assertEqual(display['remaining'], timedelta(minutes=6))
         self.assertEqual(len(display['table']), 4)
+
+    def test_validation_worse_while_training_better_is_overfitting(self):
+        run = self.run_with(0)
+        run.epochs = [{'epoch': n, 'metrics': {'val_accuracy': val, 'train_accuracy': train}}
+                      for n, (val, train) in enumerate([(0.80, 0.80), (0.90, 0.92), (0.89, 0.95),
+                                                        (0.88, 0.97), (0.87, 0.99)])]
+        self.assertEqual(run_display(run)['verdict']['level'], 'warning')
+        for entry in run.epochs:
+            del entry['metrics']['train_accuracy']
+        verdict = run_display(run)['verdict']
+        self.assertEqual(verdict['level'], 'neutral')
+        self.assertIn('since epoch 2', str(verdict['text']))
+
+    def test_a_training_with_only_krakens_score_shows_it(self):
+        run = TrainingRun(kind='segmentation', best_epoch=1, best_metric=0.8)
+        run.started_at = run.updated_at = timezone.now()
+        run.epochs = [{'epoch': n, 'metrics': {'val_metric': 0.7 + n / 10}} for n in range(2)]
+        display = run_display(run)
+        self.assertEqual((display['main_short'], display['best_main'], display['last_main']),
+                         ('Validation score', '80.0%', '80.0%'))
 
     def test_no_epochs_no_charts(self):
         display = run_display(self.run_with(0))
@@ -139,5 +173,26 @@ class PagesTestCase(CoreFactoryTestCase):
 
     def test_detail_and_its_owner(self):
         self.client.force_login(self.user)
-        self.assertContains(self.client.get(reverse('training-run', args=[self.run.pk])), 'Character accuracy')
+        self.assertContains(self.client.get(reverse('training-run', args=[self.run.pk])), 'Every epoch')
         self.assertEqual(self.client.get(reverse('training-run', args=[self.theirs.pk])).status_code, 404)
+
+    def test_a_training_task_is_its_report(self):
+        report = TaskReport.objects.create(user=self.user, label='Train', task_id='task-1',
+                                           method='core.tasks.train')
+        self.run.task_id = 'task-1'
+        self.run.save()
+        self.client.force_login(self.user)
+        task_page = reverse('report-detail', args=[report.pk])
+        self.assertRedirects(self.client.get(reverse('training-run', args=[self.run.pk])), task_page)
+        self.assertContains(self.client.get(reverse('training-runs')), f'href="{task_page}"')
+        page = self.client.get(task_page)
+        self.assertContains(page, 'Every epoch')
+        self.assertContains(page, 'Learning curve')
+        self.assertContains(self.client.get(reverse('report-list')), 'best CER 50.0%')
+
+    def test_staff_see_a_task_they_cannot_open_on_the_run_page(self):
+        TaskReport.objects.create(user=self.other, label='Train', task_id='task-2')
+        self.theirs.task_id = 'task-2'
+        self.theirs.save()
+        self.client.force_login(self.factory.make_user(is_staff=True))
+        self.assertContains(self.client.get(reverse('training-run', args=[self.theirs.pk])), 'Theirs')

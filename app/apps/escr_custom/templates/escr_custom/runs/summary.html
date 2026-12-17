@@ -16,7 +16,7 @@ it trains (escr_custom/tasks/live.html).
                 {% if training.active and training.max_epochs %}<span class="escr-task-fact-hint">{% trans "may stop earlier, once it stops improving" %}</span>{% endif %}</dd>
         </div>
         <div class="escr-task-fact">
-            <dt>{% blocktrans with label=training.main_label %}Best {{ label|lower }}{% endblocktrans %}</dt>
+            <dt>{% blocktrans with label=training.main_short %}Best {{ label }}{% endblocktrans %}</dt>
             <dd>{% if training.best_main %}{{ training.best_main }}{% elif training.best %}{{ training.best }}{% else %}<span class="escr-muted">—</span>{% endif %}
                 {% if training.best_epoch %}<span class="escr-task-fact-hint">{% blocktrans with epoch=training.best_epoch %}at epoch {{ epoch }}: the model keeps it{% endblocktrans %}</span>{% endif %}</dd>
         </div>
@@ -42,7 +42,7 @@ it trains (escr_custom/tasks/live.html).
                 <span class="escr-task-fact-hint">{% blocktrans with val=training.samples.1|default:"—" %}{{ val }} to validate{% endblocktrans %}</span></dd>
         </div>
         {% endif %}
-        {% if training.remote %}
+        {% if training.remote and not rental %}{# the task page shows its RunPod costs #}
         <div class="escr-task-fact">
             <dt>{% trans "GPU cost" %}</dt>
             <dd>{% if training.cost is not None %}${{ training.cost|floatformat:2 }}{% else %}<span class="escr-muted">—</span>{% endif %}
@@ -52,9 +52,10 @@ it trains (escr_custom/tasks/live.html).
     </dl>
 
     <div class="escr-run-charts">
-        {% trans "Accuracy" as accuracy_title %}{% trans "No accuracy yet: it comes after the first epoch." as accuracy_empty %}
-        {% include "escr_custom/runs/chart.html" with chart=training.accuracy_chart title=accuracy_title icon="chart-spline" id="escr-run-accuracy" empty=accuracy_empty %}
-        {% trans "Loss" as loss_title %}{% trans "No loss yet: it comes after the first epoch." as loss_empty %}
-        {% include "escr_custom/runs/chart.html" with chart=training.loss_chart title=loss_title icon="trending-down" id="escr-run-loss" empty=loss_empty %}
+        {% trans "Nothing to draw yet: it comes after the first epoch." as accuracy_empty %}
+        {% if training.lower_is_better %}{% trans "Lower is better; training pulling away from validation means overfitting" as accuracy_hint %}{% else %}{% trans "On the validation set, higher is better" as accuracy_hint %}{% endif %}
+        {% include "escr_custom/runs/chart.html" with chart=training.accuracy_chart title=training.main_title hint=accuracy_hint icon="chart-spline" id="escr-run-accuracy" empty=accuracy_empty status=training.verdict %}
+        {% trans "Loss" as loss_title %}{% trans "No loss reported: trainings record it from now on." as loss_empty %}{% trans "What the model minimises while it learns" as loss_hint %}
+        {% include "escr_custom/runs/chart.html" with chart=training.loss_chart title=loss_title hint=loss_hint icon="trending-down" id="escr-run-loss" empty=loss_empty %}
     </div>
 </div>

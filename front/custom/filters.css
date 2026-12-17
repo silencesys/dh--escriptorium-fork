@@ -64,7 +64,7 @@ html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group i
 }
 html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group input:checked + :is(label, div > label) {
     background-color: var(--background1);
-    color: var(--text1);
+    color: var(--primary);
     font-weight: 600;
     box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }

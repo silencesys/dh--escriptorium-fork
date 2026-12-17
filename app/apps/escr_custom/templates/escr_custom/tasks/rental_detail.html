@@ -1,7 +1,7 @@
 {% load i18n l10n timedelta escr_ui %}
 {% comment %}
-A task's page: the task trained on RunPod (escr_custom.tasks.views.rental_display).
-Refreshed in place while it runs (live.html).
+A task's page: what its training on RunPod costs (escr_custom.tasks.views.rental_display);
+its progress is the training section's. Refreshed in place while it runs (live.html).
 {% endcomment %}
 <section class="escr-task-rental" aria-labelledby="escr-task-rental-title"
          data-escr-live="rental" data-active="{{ rental.active|yesno:'true,false' }}">
@@ -24,27 +24,5 @@ Refreshed in place while it runs (live.html).
             <dd>{% if rental.cost is not None %}${{ rental.cost|floatformat:2 }}{% else %}<span class="escr-muted">—</span>{% endif %}
                 <span class="escr-task-fact-hint">{% trans "estimated" %}</span></dd>
         </div>
-        <div class="escr-task-fact">
-            <dt>{% trans "Progress" %}</dt>
-            <dd>{% if rental.progress.epochs %}{% if rental.progress.max_epochs %}{% blocktrans with done=rental.progress.epochs max=rental.progress.max_epochs %}Epoch {{ done }} of up to {{ max }}{% endblocktrans %}{% else %}{% blocktrans with done=rental.progress.epochs %}Epoch {{ done }}{% endblocktrans %}{% endif %}{% else %}<span class="escr-muted">{{ rental.state.label }}</span>{% endif %}
-                {% if rental.progress.max_epochs and rental.active %}<span class="escr-task-fact-hint">{% trans "may stop earlier, once it stops improving" %}</span>{% endif %}</dd>
-        </div>
-        <div class="escr-task-fact">
-            <dt>{% blocktrans with label=rental.score_label|capfirst %}Best {{ label }}{% endblocktrans %}</dt>
-            <dd>{% if rental.best is not None %}{{ rental.best }}%{% else %}<span class="escr-muted">—</span>{% endif %}
-                {% if rental.last is not None and rental.active %}<span class="escr-task-fact-hint">{% blocktrans with last=rental.last %}last epoch: {{ last }}%{% endblocktrans %}</span>{% endif %}</dd>
-        </div>
     </dl>
-    {% if rental.bars %}
-    <div class="escr-task-rental-chart">
-        <p class="escr-task-rental-chart-title">{% blocktrans with label=rental.score_label %}Validation {{ label }} per epoch{% endblocktrans %}</p>
-        <div class="escr-spark" role="img"
-             aria-label="{% blocktrans with label=rental.score_label best=rental.best count epochs=rental.bars|length %}Validation {{ label }} after {{ epochs }} epoch, best {{ best }}%{% plural %}Validation {{ label }} over {{ epochs }} epochs, best {{ best }}%{% endblocktrans %}">
-            {% for bar in rental.bars %}<span class="escr-spark-bar is-current{% if bar.best %} is-best{% endif %}" style="--h: {{ bar.height|unlocalize }}%" title="{% blocktrans with epoch=bar.epoch score=bar.score %}Epoch {{ epoch }}: {{ score }}%{% endblocktrans %}"></span>{% endfor %}
-        </div>
-        <div class="escr-spark-axis" aria-hidden="true">
-            <span>{% trans "Epoch 1" %}</span><span>{% blocktrans with last=rental.bars|length %}Epoch {{ last }}{% endblocktrans %}</span>
-        </div>
-    </div>
-    {% endif %}
 </section>

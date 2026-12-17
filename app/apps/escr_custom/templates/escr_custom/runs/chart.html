@@ -3,11 +3,13 @@
 A run's curves: one axis, a line per series (at most two: the second dashed),
 an epoch's figures on hover or focus (the arrow keys move along, see
 front/custom/charts.js). Takes chart (escr_custom.runs.display.chart), title,
-icon and id. Styles: front/custom/training.css.
+icon and id; optionally hint, empty and status (display.verdict) under the plot.
+Styles: front/custom/training.css.
 {% endcomment %}
 <section class="escr-tile escr-run-chart" aria-labelledby="{{ id }}">
     <div class="escr-tile-head">
         <h2 class="escr-tile-title" id="{{ id }}"><span class="escr-tile-icon">{% icon icon %}</span>{{ title }}</h2>
+        {% if hint %}<p class="escr-tile-aside">{{ hint }}</p>{% endif %}
     </div>
     {% if chart %}
     <ul class="escr-run-legend">
@@ -45,6 +47,7 @@ icon and id. Styles: front/custom/training.css.
         <span>{% blocktrans with epoch=chart.first_epoch %}Epoch {{ epoch }}{% endblocktrans %}</span>
         {% if chart.last_epoch != chart.first_epoch %}<span>{% blocktrans with epoch=chart.last_epoch %}Epoch {{ epoch }}{% endblocktrans %}</span>{% endif %}
     </div>
+    {% if status %}<p class="escr-tile-status escr-run-verdict" data-level="{{ status.level }}">{% icon status.icon 14 %}<span>{{ status.text }}</span></p>{% endif %}
     {% else %}
     <p class="escr-run-empty">{{ empty }}</p>
     {% endif %}

@@ -13,6 +13,7 @@ turns those names back into paths under the folder the bundle was opened in.
 import copy
 import dataclasses
 import json
+import logging
 import os
 from importlib import metadata
 
@@ -111,6 +112,93 @@ def version_mismatch(server_json):
 # ---- an epoch's figures --------------------------------------------------
 # Read the same way on the pod (runner.py sends them to the server) and on the
 # server for trainings on its own GPU (escr_custom/runs records them).
+
+# the character accuracy on training lines, measured like kraken's validation
+TRAIN_ACCURACY = 'train_accuracy'
+# on a fixed sample of training lines: as many as the validation set, at most
+TRAIN_SAMPLE_MAX = 1000
+
+
+def training_accuracy():
+    """A callback that measures, after each validation, the character accuracy
+    on a sample of the training lines (logged as TRAIN_ACCURACY), the way
+    kraken's recognition validation measures val_accuracy. Next to it, it tells
+    a model that learns from one that memorises its training lines.
+
+    The same lines every epoch, without augmentation. Recognition only; on any
+    error it switches itself off rather than stop the training."""
+    from lightning.pytorch.callbacks import Callback
+
+    class TrainingAccuracy(Callback):
+        def __init__(self):
+            self.indices = None
+            self.off = False
+
+        def on_validation_epoch_end(self, trainer, pl_module):
+            if self.off or trainer.sanity_checking:
+                return
+            try:
+                accuracy = self.measure(trainer, pl_module)
+            except Exception:
+                logging.getLogger(__name__).warning('No training accuracy from now on', exc_info=True)
+                self.off = True
+                return
+            if accuracy is not None:
+                pl_module.log(TRAIN_ACCURACY, accuracy, on_step=False, on_epoch=True)
+
+        def measure(self, trainer, module):
+            import random
+
+            import torch
+            from kraken.configs import RecognitionInferenceConfig
+            from kraken.lib.dataset import collate_sequences
+            from torch.utils.data import DataLoader, Subset
+            from torchmetrics.text import CharErrorRate
+
+            data = trainer.datamodule
+            train_set, val_set = getattr(data, 'train_set', None), getattr(data, 'val_set', None)
+            codec = getattr(getattr(module, 'net', None), 'codec', None)
+            if not hasattr(module, 'val_cer') or codec is None or not train_set or not val_set:
+                self.off = True
+                return None
+            if self.indices is None:
+                count = min(len(train_set), len(val_set), TRAIN_SAMPLE_MAX)
+                self.indices = sorted(random.Random(0).sample(range(len(train_set)), count))
+            loader = DataLoader(Subset(train_set, self.indices), shuffle=False,
+                                batch_size=module.hparams.config.batch_size,
+                                num_workers=data.hparams.data_config.num_workers,
+                                collate_fn=collate_sequences)
+            dataset = train_set.dataset if isinstance(train_set, Subset) else train_set
+            augment = getattr(dataset, 'aug', None)
+            training = module.training
+            decoder = RecognitionInferenceConfig().decoder
+            cer = CharErrorRate()
+            try:
+                if augment is not None:
+                    dataset.aug = None
+                module.eval()
+                with torch.inference_mode():
+                    for batch in loader:
+                        preds, olens = module.net.forward(batch['image'].to(module.device),
+                                                          batch['seq_lens'].to(module.device))
+                        if isinstance(batch['target'], list):
+                            targets = batch['target']
+                        else:
+                            targets, start = [], 0
+                            for length in batch['target_lens'].tolist():
+                                labels = batch['target'][start:start + length]
+                                targets.append(''.join(c[0] for c in codec.decode([(x, 0, 0, 0) for x in labels])))
+                                start += length
+                        for locs, target in zip(decoder(preds.squeeze(2), olens), targets):
+                            cer.update(''.join(c[0] for c in codec.decode(locs)), target)
+            finally:
+                if augment is not None:
+                    dataset.aug = augment
+                module.train(training)
+            return 1.0 - float(cer.compute())
+
+    return TrainingAccuracy()
+
 
 # what the training's numbers say besides lightning's own metrics
 EXTRA_PREFIX = 'escr_'

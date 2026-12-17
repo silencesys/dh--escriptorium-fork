@@ -13,7 +13,7 @@ import json
 import logging
 import time
 
-from escr_custom.remote.bundle import epoch_metrics
+from escr_custom.remote.bundle import epoch_metrics, training_accuracy
 from lightning.pytorch.callbacks import Callback
 
 from .models import TrainingRun
@@ -110,7 +110,9 @@ def begin(kwargs, kind, task_id, architecture=None, options=None, remote_job=Non
             max_epochs=max_epochs if isinstance(max_epochs, int) and max_epochs > 0 else None,
             settings=settings,
         )
-        kwargs['callbacks'] = [*callbacks, Recorder(run.pk)]
+        # a training on the pod measures it there (remote/runner.py)
+        measure = [training_accuracy()] if kind == 'recognition' and not remote_job else []
+        kwargs['callbacks'] = [*callbacks, *measure, Recorder(run.pk)]
         return run.pk
     except Exception:
         logger.exception('Could not record the training of task %s', task_id)

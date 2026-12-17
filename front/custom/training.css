@@ -36,21 +36,21 @@ html:has(#main.escr-vue-enabled) .escr-runs-progress {
     gap: 10px;
     white-space: nowrap;
 }
-/* the main score per epoch, against 100% */
+/* the main figure per epoch, on the run page's axis */
 html:has(#main.escr-vue-enabled) .escr-runs-spark {
-    display: flex;
-    align-items: flex-end;
-    gap: 1px;
+    flex: none;
     width: 80px;
     height: 20px;
+    overflow: visible;
     border-bottom: 1px solid var(--background2-darker);
 }
-html:has(#main.escr-vue-enabled) .escr-runs-spark > span {
-    flex: 1 1 0;
-    min-width: 1px;
-    height: max(var(--h), 1px);
-    border-radius: 1px 1px 0 0;
-    background-color: var(--series-1);
+html:has(#main.escr-vue-enabled) .escr-runs-spark path {
+    fill: none;
+    stroke: var(--series-1);
+    stroke-width: 1.5px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
 }
 html:has(#main.escr-vue-enabled) .escr-runs-epochs {
     color: var(--text2);
@@ -355,6 +355,26 @@ html:has(#main.escr-vue-enabled) .escr-task-details code {
 html:has(#main.escr-vue-enabled) .escr-task-details {
     margin-bottom: 16px;
 }
+/* a short list (six items at most): each value under its label, no row rules */
+html:has(#main.escr-vue-enabled) .escr-task-details dl {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    padding: 12px 18px;
+    gap: 12px 24px;
+}
+html:has(#main.escr-vue-enabled) .escr-task-details dl > div {
+    flex-flow: column;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 0;
+    border-bottom: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-task-details dt {
+    font-size: 12px;
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) .escr-task-details dd {
+    text-align: left;
+}
 
 /* a task that trained: its curves, then a link to everything */
 html:has(#main.escr-vue-enabled) .escr-task-training {
@@ -368,4 +388,22 @@ html:has(#main.escr-vue-enabled) .escr-task-training-head {
 }
 html:has(#main.escr-vue-enabled) .escr-task-training-head a {
     font-size: 13px;
+}
+
+/* under the learning curve: whether the training still improves (icon and words) */
+html:has(#main.escr-vue-enabled) .escr-run-verdict {
+    align-items: flex-start;
+    margin-top: 14px;
+    color: var(--text1);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-verdict .escr-icon {
+    flex: none;
+    margin-top: 2px;
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .escr-run-verdict[data-level="good"] .escr-icon {
+    color: var(--status-success);
 }
