@@ -15,7 +15,9 @@ up in core.tasks at run time are wrapped:
   follows that architecture, and leaves PP-OCR its own batch size (see
   OWN_BATCH_SIZE), with or without options;
 - KrakenTrainer: gets the epoch limits and the backbone freezing, and (for
-  every training, with options or not) our recorder of each epoch's figures
+  every training, with options or not) the gradient clipping and accumulation
+  of kraken's training config, as `ketos train` passes them, our recorder of
+  each epoch's figures
   (escr_custom/runs) and the check for a stop asked from its task page
   (stopping.py);
 - train_ / segtrain_ and the dataset builders they call with upstream's
@@ -24,7 +26,7 @@ up in core.tasks at run time are wrapped:
   validates on whole images held out by a rule (validation.py) instead,
   unless its options ask for upstream's random lines.
 
-Apart from that batch size and those images, the wrapped names behave
+Apart from that batch size, those images and that clipping, the wrapped names behave
 exactly like the originals when no options are set.
 
 A training sent to RunPod carries `remote_training` too ({'job': pk}): for
@@ -54,6 +56,7 @@ TRAINING_TASKS = {
     'core.tasks.segtrain': SEGMENTATION,
     'core.tasks.segtrain_from_collection': SEGMENTATION,
 }
+TRAINER_FROM_CONFIG = ('gradient_clip_val', 'accumulate_grad_batches')
 SEAMS = (
     'recognition_training_classes',
     'segmentation_training_classes',
@@ -176,9 +179,21 @@ def _wrap_batch_size(original):
     return batch_size
 
 
+def _from_config(options):
+    """What `ketos train` passes the trainer from kraken's training config,
+    which kraken's modules never read: without it, upstream trains without
+    gradient clipping."""
+    from kraken.configs import TrainingConfig
+    chosen = {**options['extra'], **options['config']} if options else {}
+    defaults = vars(TrainingConfig())
+    return {name: chosen.get(name, defaults[name]) for name in TRAINER_FROM_CONFIG}
+
+
 def _wrap_trainer(original):
     def trainer(*args, **kwargs):
         options = current()
+        for name, value in _from_config(options).items():
+            kwargs.setdefault(name, value)
         if options:
             chosen = dict(options['trainer'])
             # kraken freezes all but the last layer of `net`, which only VGSL

@@ -244,7 +244,7 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `ESCR_REMOTE_PODS` (`.env`) | 2 | pods running at once, for everyone |
 | `REMOTE_TRAINING_START_MINUTES` | 30 | time to wait for a free GPU, then again for the pod to start (image pull included) |
 | `REMOTE_TRAINING_SILENCE_MINUTES` | 15 | silence from a pod before its training fails |
-| `REMOTE_TRAINING_PRECISION` | (server's) | e.g. `bf16-mixed`, faster on all of these GPUs |
+| `REMOTE_TRAINING_PRECISION` | (server's) | Lightning's precision on the pod. Leave it empty for VGSL recognition: with `bf16-mixed` its LSTM layers ran 6× slower (398 s an epoch against 68 s, RTX 4000 Ada) |
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
 | `RUNPOD_GPUS` | `RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090` | the GPUs a training may get, in order of preference. The A4000 and 2000 Ada have 16 GB: large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
