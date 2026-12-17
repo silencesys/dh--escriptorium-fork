@@ -161,6 +161,27 @@ jobs:
             docker push "$pod"
           done
 
+      # its public copy on Docker Hub, which RunPod pulls faster, when the
+      # repository variable DOCKERHUB_POD_IMAGE (e.g. <user>/escriptorium-pod)
+      # and the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN are set
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request' && vars.DOCKERHUB_POD_IMAGE != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push the pod image to Docker Hub
+        if: github.event_name != 'pull_request' && vars.DOCKERHUB_POD_IMAGE != ''
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          REPOSITORY: docker.io/${{ vars.DOCKERHUB_POD_IMAGE }}
+        run: |
+          for tag in $TAGS; do
+            pod="$REPOSITORY:pod-${tag##*:}"
+            docker tag escriptorium-pod:ci "$pod"
+            docker push "$pod"
+          done
+
       # what a server needs besides the image, ready to download
       - name: Deploy bundle
         if: github.event_name != 'pull_request'

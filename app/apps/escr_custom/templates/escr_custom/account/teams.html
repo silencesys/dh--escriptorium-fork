@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load i18n escr_ui %}
+{% comment %}
+The user's teams in the new UI (escr_custom.account.views.Teams); the legacy
+UI keeps users/profile_group_list.html. Styles: front/custom/account.css.
+{% endcomment %}
+{% block head_title %}{% trans 'Teams' %}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-narrow">
+    <header class="escr-page-head">
+        <h1>{% trans 'Teams' %}</h1>
+        <p class="escr-page-sub">{% blocktrans count counter=teams|length %}{{ counter }} team{% plural %}{{ counter }} teams{% endblocktrans %}</p>
+    </header>
+
+    {% if invitations %}
+    <section class="escr-tile" aria-labelledby="escr-teams-invites">
+        <h2 class="escr-tile-title" id="escr-teams-invites"><span class="escr-tile-icon">{% icon "mail" %}</span>{% trans "Pending Invitations" %}</h2>
+        <ul class="escr-instance-rows">
+            {% for invitation in invitations %}
+            <li>
+                <span class="escr-instance-row-name">{% blocktrans with team_name=invitation.group.name sender=invitation.sender.username %}Invited to {{team_name}} by {{sender}}{% endblocktrans %}</span>
+                <a class="btn btn-primary btn-sm" href="{% url 'accept-group-invitation' invitation.token %}">{% icon "check" %}{% trans "Accept" %}</a>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    <section class="escr-tile" aria-labelledby="escr-teams-mine">
+        <h2 class="escr-tile-title" id="escr-teams-mine"><span class="escr-tile-icon">{% icon "users" %}</span>{% trans "My Teams" %}</h2>
+        {% if teams %}
+        <ul class="escr-instance-rows">
+            {% for team in teams %}
+            <li>
+                {% if team.groupowner.owner == user %}
+                <a class="escr-instance-row-name escr-account-link" href="{% url 'team-detail' team.pk %}">{{ team }}</a>
+                <span class="escr-instance-row-detail">{% blocktrans count counter=team.members %}{{ counter }} member{% plural %}{{ counter }} members{% endblocktrans %}</span>
+                <span class="escr-account-chip escr-account-chip--accent">{% trans "Owner" %}</span>
+                {% else %}
+                <span class="escr-instance-row-name">{{ team }}</span>
+                <span class="escr-instance-row-detail">{% blocktrans with owner=team.groupowner.owner.username %}Owned by {{owner}}{% endblocktrans %}</span>
+                <form method="post" action="{% url 'team-leave' team.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-secondary btn-sm escr-account-danger">{% icon "log-out" %}{% trans "Leave" %}</button>
+                </form>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="escr-account-empty">{% trans "You are not part of any team yet." %}</p>
+        {% endif %}
+    </section>
+
+    <section class="escr-tile" aria-labelledby="escr-teams-new">
+        <h2 class="escr-tile-title" id="escr-teams-new"><span class="escr-tile-icon">{% icon "user-plus" %}</span>{% trans "Create a new Team" %}</h2>
+        <form method="post" class="escr-account-inline">
+            {% csrf_token %}
+            {% include "escr_custom/account/field.html" with field=form.name %}
+            <button type="submit" class="btn btn-primary">{% trans 'Create' %}</button>
+        </form>
+    </section>
+</div>
+{% endblock %}

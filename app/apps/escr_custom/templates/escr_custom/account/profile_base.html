@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load i18n escr_ui %}
+{% comment %}
+The profile's pages in the new UI (escr_custom.account.views): a centred
+column with the title, the sections as tabs, then the section's tiles. The
+legacy UI keeps users/profile*.html. Styles: front/custom/account.css.
+{% endcomment %}
+{% block head_title %}{% trans "Profile Settings" %}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-narrow">
+    <header class="escr-page-head">
+        <h1>{% trans "Profile Settings" %}</h1>
+        <p class="escr-page-sub">{{ request.user.username }}{% if request.user.email %} · {{ request.user.email }}{% endif %}</p>
+        <nav class="escr-page-tabs" aria-label="{% trans 'Profile sections' %}">
+            <a href="{% url 'profile' %}"{% if view.section == "infos" %} aria-current="page"{% endif %}>{% trans "Information" %}</a>
+            <a href="{% url 'profile-api-key' %}"{% if view.section == "key" %} aria-current="page"{% endif %}>{% trans "API key" %}</a>
+            <a href="{% url 'profile-files' %}"{% if view.section == "files" %} aria-current="page"{% endif %}>{% trans "Files" %}</a>
+            <a href="{% url 'profile-invites-list' %}"{% if view.section == "invites" %} aria-current="page"{% endif %}>{% trans "Invitations" %}</a>
+        </nav>
+    </header>
+    {% block section %}{% endblock %}
+</div>
+{% endblock %}

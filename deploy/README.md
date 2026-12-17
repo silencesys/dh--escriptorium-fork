@@ -182,8 +182,10 @@ Use a RunPod key restricted to what is needed, if your plan allows it.
 4. `.env`: the image (`ESCR_IMAGE=ghcr.io/<owner>/<repo>:<tag>`; a
    `sha-xxxxxxx` tag pins a build), from which the pods' `:pod-<tag>` follows;
    if your compose files name the image themselves instead, set
-   `RUNPOD_IMAGE=ghcr.io/<owner>/<repo>:pod-<tag>` in `runpod.env`. Then
-   switch the services on:
+   `RUNPOD_IMAGE=ghcr.io/<owner>/<repo>:pod-<tag>` in `runpod.env`. To have
+   the pods pull the public copy on Docker Hub (see below), also set
+   `RUNPOD_IMAGE_REPOSITORY=docker.io/<user>/<repo>` there. Then switch the
+   services on:
 
    ```
    COMPOSE_PROFILES=remote-training
@@ -195,6 +197,12 @@ Use a RunPod key restricted to what is needed, if your plan allows it.
    ```
    docker compose exec celery-remote-training python manage.py remote_training_check
    ```
+
+The pod image on Docker Hub: CI also pushes each `:pod-<tag>` to a public
+Docker Hub repository when the GitHub repository has the variable
+`DOCKERHUB_POD_IMAGE` (`<user>/<repo>`) and the secrets `DOCKERHUB_USERNAME`
+and `DOCKERHUB_TOKEN` (an access token with Read & Write). RunPod's hosts pull
+from Docker Hub more reliably than from GHCR.
 
 Settings (`variables.env`, except the key and registry in `runpod.env`):
 
@@ -210,6 +218,7 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `RUNPOD_GPUS` | `RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090` | the GPUs a training may get, in order of preference. The A4000 and 2000 Ada have 16 GB: large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
 | `RUNPOD_IMAGE` | `ESCR_IMAGE`'s `:pod-<tag>` | the pods' image; must be built with the server's (`deploy/pod`) |
+| `RUNPOD_IMAGE_REPOSITORY` | `ESCR_IMAGE`'s repository | where the pods' `:pod-<tag>` is pulled from, e.g. its Docker Hub copy |
 | `RUNPOD_MIN_CUDA` | `12.6` | lowest host CUDA: the pod image's PyTorch is built for 12.6; empty accepts any host |
 | `RUNPOD_DISK_GB` | 40 | the pod's disk |
 | `RUNPOD_POD_PREFIX` | `escr-train` | name of our pods; **unique per deployment** sharing an account, since the reaper terminates unowned pods with this prefix |

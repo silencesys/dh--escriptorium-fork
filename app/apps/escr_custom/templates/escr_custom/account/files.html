@@ -1,0 +1,22 @@
+{% extends "escr_custom/account/profile_base.html" %}
+{% load i18n static escr_ui %}
+
+{% block section %}
+<section class="escr-tile" aria-labelledby="escr-account-files">
+    <h2 class="escr-tile-title" id="escr-account-files"><span class="escr-tile-icon">{% icon "file" %}</span>{% trans "Files" %}</h2>
+    {% if page_obj.object_list %}
+    <ul class="escr-instance-rows">
+        {% for fpath, fname in page_obj %}
+        <li>
+            <span class="escr-instance-row-name escr-account-file">{{ fname }}</span>
+            <a class="btn btn-secondary btn-sm" href="{% get_media_prefix %}{{ fpath }}"
+               title="{% trans 'Download' %}" aria-label="{% blocktrans %}Download {{ fname }}{% endblocktrans %}">{% icon "download" %}</a>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="escr-account-empty">{% trans "You don't have any saved files yet." %}</p>
+    {% endif %}
+</section>
+{% include "includes/pagination.html" %}
+{% endblock %}

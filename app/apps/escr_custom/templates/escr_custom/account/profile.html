@@ -1,0 +1,30 @@
+{% extends "escr_custom/account/profile_base.html" %}
+{% load i18n escr_ui %}
+
+{% block section %}
+<form method="post" class="escr-account-form">
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<p class="escr-field-error">{{ error }}</p>{% endfor %}
+    <section class="escr-tile" aria-labelledby="escr-account-you">
+        <h2 class="escr-tile-title" id="escr-account-you"><span class="escr-tile-icon">{% icon "user" %}</span>{% trans "Account" %}</h2>
+        <div class="escr-account-fields">
+            {% include "escr_custom/account/field.html" with field=form.email %}
+            <div class="escr-account-pair">
+                {% include "escr_custom/account/field.html" with field=form.first_name %}
+                {% include "escr_custom/account/field.html" with field=form.last_name %}
+            </div>
+        </div>
+    </section>
+    <section class="escr-tile" aria-labelledby="escr-account-preferences">
+        <h2 class="escr-tile-title" id="escr-account-preferences"><span class="escr-tile-icon">{% icon "sliders-horizontal" %}</span>{% trans "Preferences" %}</h2>
+        <div class="escr-account-fields">
+            {% include "escr_custom/account/field.html" with field=form.preferred_transcription_font %}
+            {% include "escr_custom/account/field.html" with field=form.download_retention_days %}
+            {% include "escr_custom/account/field.html" with field=form.legacy_mode %}
+        </div>
+    </section>
+    <div class="escr-account-actions">
+        <button type="submit" class="btn btn-primary">{% trans "Save" %}</button>
+    </div>
+</form>
+{% endblock %}

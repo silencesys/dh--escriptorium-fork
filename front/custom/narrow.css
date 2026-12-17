@@ -1,0 +1,244 @@
+/*
+ * Narrow pages: a page whose content is a form or a short list sits in one
+ * 720px column in the middle of the page, its title included. Ours wrap their
+ * content in .escr-narrow (profile, teams: templates/escr_custom/account);
+ * upstream's, recognised by what they hold, centre their children the same
+ * way: a model's shares, stopping a share, uploading a model, inviting users.
+ * Then the pieces of the profile and teams pages, built on the tiles and rows
+ * of the tasks and status pages (tasks.css, instance.css).
+ */
+html:has(#main.escr-vue-enabled) {
+    --narrow-page: 720px;
+}
+html:has(#main.escr-vue-enabled) .escr-narrow {
+    width: 100%;
+    max-width: var(--narrow-page);
+    margin: 0 auto;
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:is(
+    :has(> #rights-table),
+    :has(> form a[href$="/rights/"]),
+    :has(form[action$="/models/new/"]),
+    :has(> .container input[name="mode"])
+) {
+    display: grid;
+    grid-template-columns: minmax(0, var(--narrow-page));
+    align-content: start;
+    justify-content: center;
+}
+/* upstream paints those pages' containers as half-width cards */
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(> .container input[name="mode"]) > .container {
+    max-width: none;
+}
+
+/* inviting users: Single / Bulk as the page tabs' track (headers.css) */
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(> .container input[name="mode"]) .btn-group {
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background-color: var(--nav-hover);
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(> .container input[name="mode"]) .btn-group > .btn {
+    min-height: 28px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text2);
+    box-shadow: none;
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(> .container input[name="mode"]) .btn-group > .btn:hover {
+    color: var(--text1);
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(> .container input[name="mode"]) .btn-group > .btn.btn-primary {
+    background-color: var(--background1);
+    color: var(--text1);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+/* ---- fields: the label above, help and errors under ---- */
+html:has(#main.escr-vue-enabled) .escr-field {
+    min-width: 0;
+}
+html:has(#main.escr-vue-enabled) #main .escr-field > label {
+    display: block;
+    margin: 0 0 6px;
+    color: var(--text2);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 17px;
+}
+html:has(#main.escr-vue-enabled) .escr-field > :is(input, select):not([type="checkbox"]) {
+    width: 100%;
+}
+/* a checkbox (upstream's widget: .form-check, input and label): the label
+   beside it, the help in line with the label */
+html:has(#main.escr-vue-enabled) #main .escr-field--check > .form-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+}
+html:has(#main.escr-vue-enabled) #main .escr-field--check input[type="checkbox"] {
+    position: static;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--primary);
+}
+html:has(#main.escr-vue-enabled) #main .escr-field--check label {
+    margin: 0;
+    color: var(--text1);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+}
+html:has(#main.escr-vue-enabled) .escr-field--check > p {
+    padding-left: 24px;
+}
+html:has(#main.escr-vue-enabled) .escr-field-help {
+    margin: 6px 0 0;
+    color: var(--text3);
+    font-size: 12px;
+    line-height: 17px;
+}
+html:has(#main.escr-vue-enabled) .escr-field-error {
+    margin: 6px 0 0;
+    color: var(--alert);
+    font-size: 12px;
+    line-height: 17px;
+}
+html:has(#main.escr-vue-enabled) .escr-field--error > :is(input, select) {
+    border-color: var(--alert);
+}
+
+/* ---- the profile's form: two tiles, the button under them ---- */
+html:has(#main.escr-vue-enabled) .escr-account-form {
+    display: flex;
+    flex-flow: column;
+    gap: 16px;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-account-fields {
+    display: grid;
+    gap: 16px;
+    margin-top: 16px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+}
+@media (max-width: 560px) {
+    html:has(#main.escr-vue-enabled) .escr-account-pair {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+html:has(#main.escr-vue-enabled) .escr-account-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* ---- a field and its button on one row (a new team, an invitation) ---- */
+html:has(#main.escr-vue-enabled) .escr-account-inline {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 16px 0 0;
+}
+html:has(#main.escr-vue-enabled) .escr-account-inline > .escr-field {
+    flex: 1;
+}
+/* in line with the field, under its label (17px and 6px) */
+html:has(#main.escr-vue-enabled) .escr-account-inline > .btn {
+    flex: none;
+    margin-top: 23px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-lead {
+    margin-top: 4px;
+}
+
+/* ---- the API key ---- */
+html:has(#main.escr-vue-enabled) .escr-account-key {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-key form {
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) #main .escr-account-key-value {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    background-color: var(--background);
+    color: var(--text1);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-subtitle {
+    margin: 20px 0 6px;
+    color: var(--text2);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 17px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-code {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background-color: var(--background);
+    color: var(--text1);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ---- rows: links, chips, quiet removals ---- */
+html:has(#main.escr-vue-enabled) .escr-instance-rows li form {
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) #main .escr-account-link {
+    color: var(--text1);
+    font-weight: 500;
+}
+html:has(#main.escr-vue-enabled) #main .escr-account-link:hover {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-file {
+    overflow-wrap: anywhere;
+}
+html:has(#main.escr-vue-enabled) .escr-account-chip {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: var(--nav-active);
+    color: var(--text2);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 16px;
+}
+html:has(#main.escr-vue-enabled) .escr-account-chip--accent {
+    background-color: var(--selected-background);
+    color: var(--primary);
+}
+/* leaving or removing someone: red only when pointed at */
+html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) .btn.escr-account-danger:hover {
+    border-color: color-mix(in srgb, var(--alert) 40%, var(--divider));
+    background-color: color-mix(in srgb, var(--alert) 10%, var(--background1));
+    color: var(--alert);
+}
+html:has(#main.escr-vue-enabled) .escr-account-empty {
+    margin: 14px 0 0;
+    color: var(--text3);
+    font-size: 13px;
+}

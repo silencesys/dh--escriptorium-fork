@@ -72,8 +72,9 @@ html:has(#main.escr-vue-enabled) .escr-file-drop--error .escr-file-drop-hint {
 }
 
 /* ---- model upload: a compact card ---- */
+/* as wide as the page's centred column (narrow.css) */
 html:has(#main.escr-vue-enabled) main:has(form[action$="/models/new/"]) .container {
-    max-width: 560px;
+    max-width: none;
     margin: 0;
     padding: 24px;
     border: 1px solid var(--divider);

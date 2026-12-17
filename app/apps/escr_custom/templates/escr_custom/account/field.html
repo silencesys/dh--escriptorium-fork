@@ -1,0 +1,14 @@
+{% comment %}
+A form field with its label above (a checkbox: beside it), its help and its
+errors under it. {% include "escr_custom/account/field.html" with field=form.x %}
+{% endcomment %}
+<div class="escr-field{% if field.field.widget.input_type == 'checkbox' %} escr-field--check{% endif %}{% if field.errors %} escr-field--error{% endif %}">
+    {% if field.field.widget.input_type == 'checkbox' %}
+    {{ field }}{# upstream's checkbox widget brings its label #}
+    {% else %}
+    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+    {% endif %}
+    {% if field.help_text %}<p class="escr-field-help" id="{{ field.id_for_label }}-help">{{ field.help_text }}</p>{% endif %}
+    {% for error in field.errors %}<p class="escr-field-error">{{ error }}</p>{% endfor %}
+</div>

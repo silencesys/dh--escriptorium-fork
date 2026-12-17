@@ -57,53 +57,38 @@ html:has(#main.escr-vue-enabled) #main.escr-vue-enabled > h1 {
     margin-bottom: var(--page-head-gap);
 }
 
-/* Profile's sections: the tabs' track, the current one raised (Tabs.css) */
-html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(#v-pills-tab) > h1 {
-    margin-bottom: 12px;
-}
-/* the sections flat on the page, as Teams (sharing.css), not in upstream's card */
-html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(#v-pills-tab) > .container {
-    max-width: 720px;
-    margin: 0;
-    padding: 0;
-    border-radius: 0;
-    background: none;
-}
-html:has(#main.escr-vue-enabled) #main #v-pills-tabContent {
-    padding: 0;
-}
-html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills {
+/* tabs that are links (a page's sections, e.g. the profile's): the track and
+   the raised current tab of Tabs.css */
+html:has(#main.escr-vue-enabled) .escr-page-tabs {
     display: inline-flex;
+    justify-self: start;
     gap: 2px;
-    margin-bottom: var(--page-head-gap);
+    margin-top: 12px;
     padding: 2px;
     border-radius: 8px;
     background-color: var(--nav-hover);
 }
-html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link {
+html:has(#main.escr-vue-enabled) #main .escr-page-tabs > a {
     display: flex;
-    flex: none;
     align-items: center;
     height: 28px;
-    min-height: 28px;
     padding: 0 12px;
     border-radius: 6px;
-    background: transparent;
     color: var(--text2);
     font-size: 13px;
     font-weight: 500;
-}
-html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link:hover {
-    color: var(--text1);
     text-decoration: none;
 }
-html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link.active {
+html:has(#main.escr-vue-enabled) #main .escr-page-tabs > a:hover {
+    color: var(--text1);
+}
+html:has(#main.escr-vue-enabled) #main .escr-page-tabs > a[aria-current="page"] {
     background-color: var(--background1);
     color: var(--text1);
     font-weight: 600;
     box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
-html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link:focus-visible {
+html:has(#main.escr-vue-enabled) #main .escr-page-tabs > a:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--primary-focus);
 }

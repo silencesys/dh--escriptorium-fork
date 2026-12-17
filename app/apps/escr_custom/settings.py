@@ -52,17 +52,19 @@ REMOTE_TRAINING_LOAD_THREADS = int(os.getenv('REMOTE_TRAINING_LOAD_THREADS', 4))
 RUNPOD_API_KEY = os.getenv('RUNPOD_API_KEY', '')
 
 
-def pod_image(server_image):
+def pod_image(server_image, repository=''):
     """The pod image built with a server image (deploy/pod/Dockerfile): the same
-    repository, its tag prefixed with pod-."""
-    repository, colon, tag = (server_image or '').rpartition(':')
+    repository (or the one given, e.g. its copy on Docker Hub), its tag
+    prefixed with pod-."""
+    server_repository, colon, tag = (server_image or '').rpartition(':')
     if not colon or '/' in tag or '@' in server_image:
         return ''  # no tag (or a digest): RUNPOD_IMAGE must be given
-    return f'{repository}:pod-{tag}'
+    return f'{repository or server_repository}:pod-{tag}'
 
 
 # the pod's image: by default the one built with this deployment's (ESCR_IMAGE)
-RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '') or pod_image(os.getenv('ESCR_IMAGE', ''))
+RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '') or pod_image(os.getenv('ESCR_IMAGE', ''),
+                                                          os.getenv('RUNPOD_IMAGE_REPOSITORY', ''))
 # RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
 RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
 # where the pod may run, tried in this order: SECURE (RunPod's own data

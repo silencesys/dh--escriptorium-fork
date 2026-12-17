@@ -227,6 +227,8 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(pod_image('ghcr.io/o/r:sha-1234567'), 'ghcr.io/o/r:pod-sha-1234567')
         self.assertEqual(pod_image('localhost:5000/r:main'), 'localhost:5000/r:pod-main')
         self.assertEqual(pod_image('localhost:5000/r'), '')
+        # its copy elsewhere (RUNPOD_IMAGE_REPOSITORY): the same tag
+        self.assertEqual(pod_image('ghcr.io/o/r:latest', 'docker.io/o/pod'), 'docker.io/o/pod:pod-latest')
         self.assertEqual(pod_image('ghcr.io/o/r@sha256:abc'), '')
         self.assertEqual(pod_image(''), '')
 

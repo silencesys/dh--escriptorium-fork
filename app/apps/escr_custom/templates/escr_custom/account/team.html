@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load i18n bootstrap escr_ui %}
+{% load render_bundle from webpack_loader %}
+{% comment %}
+A team the user owns, in the new UI (escr_custom.account.views.Team): its
+members, then inviting someone. The legacy UI keeps
+users/group_detail_invite.html. Styles: front/custom/account.css.
+{% endcomment %}
+{% block head_title %}{{ object }}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-narrow">
+    <a class="escr-task-back" href="{% url 'profile-team-list' %}">{% icon "arrow-left" 14 %}{% trans 'Teams' %}</a>
+    <header class="escr-page-head">
+        <h1>{{ object }}</h1>
+        <p class="escr-page-sub">{% blocktrans count counter=other_users|length|add:1 %}{{ counter }} member{% plural %}{{ counter }} members{% endblocktrans %}</p>
+    </header>
+
+    <section class="escr-tile" aria-labelledby="escr-team-members">
+        <h2 class="escr-tile-title" id="escr-team-members"><span class="escr-tile-icon">{% icon "users" %}</span>{% trans 'Users' %}</h2>
+        <ul class="escr-instance-rows">
+            <li>
+                <span class="escr-instance-row-name">{{ request.user }}</span>
+                <span class="escr-account-chip escr-account-chip--accent">{% trans "Owner" %}</span>
+            </li>
+            {% for member in other_users %}
+            <li>
+                <span class="escr-instance-row-name">{{ member }}</span>
+                <form method="post" action="{% url 'team-transfer-ownership' object.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="user" value="{{ member.pk }}">
+                    <button type="submit" class="btn btn-secondary btn-sm" title="{% trans 'Transfer ownership' %}">{% icon "arrow-right-left" %}{% trans 'Transfer ownership' %}</button>
+                </form>
+                <form method="post" action="{% url 'team-remove-user' object.pk %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="user" value="{{ member.pk }}">
+                    <button type="submit" class="btn btn-secondary btn-sm escr-account-danger" title="{% trans 'Remove user from group' %}">{% icon "user-minus" %}{% trans 'Remove' %}</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <section class="escr-tile" aria-labelledby="escr-team-invite">
+        <h2 class="escr-tile-title" id="escr-team-invite"><span class="escr-tile-icon">{% icon "user-plus" %}</span>{% trans 'Invite' %}</h2>
+        <p class="escr-tile-hint escr-account-lead">{% trans "Invite a user to this team." %}</p>
+        <form method="post" class="escr-account-inline">
+            {% csrf_token %}
+            <input type="hidden" name="group" value="{{ object.pk }}">
+            {% trans "Make sure to use a correct email as you will not receive an error message if it is not the case (in order to avoid phishing)." as help_text %}
+            <div class="escr-field{% if form.recipient_id.errors %} escr-field--error{% endif %}">
+                <label for="{{ form.recipient_id.id_for_label }}">{{ form.recipient_id.label }}</label>
+                {% render_field form.recipient_id group=True list="collaborators" class="js-autocomplete" %}
+                <p class="escr-field-help">{{ help_text }}</p>
+                {% for error in form.recipient_id.errors %}<p class="escr-field-error">{{ error }}</p>{% endfor %}
+            </div>
+            <datalist id="collaborators">
+                {% for collaborator in collaborators %}
+                <option value="{{ collaborator.username }}">{{ collaborator.first_name }} {{ collaborator.last_name }}</option>
+                {% endfor %}
+            </datalist>
+            <button type="submit" class="btn btn-primary">{% icon "send" %}{% trans 'Send invitation' %}</button>
+        </form>
+    </section>
+</div>
+{% endblock %}
+
+{% block extrastyle %}{% render_bundle 'autocompleteFields' 'css' %}{% endblock extrastyle %}
+{% block extrascript %}{% render_bundle 'autocompleteFields' 'js' %}{% endblock extrascript %}

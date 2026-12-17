@@ -8,6 +8,7 @@ from django.urls import include, path
 
 from escriptorium.urls import urlpatterns as upstream_urlpatterns
 
+from .account.views import ApiKey, Files, Invitations, Profile, Team, Teams
 from .instance.views import Leaderboard, instance_status
 from .tasks.views import CancelWaiting, MyTasks, TaskDetail
 
@@ -21,5 +22,11 @@ urlpatterns = [
     path('instance/status/', instance_status),
     path('quotas/runpod/<int:pk>/cancel/', CancelWaiting.as_view(), name='remote-training-cancel'),
     path('', include('escr_custom.runs.urls')),
+    path('profile/', Profile.as_view()),
+    path('profile/apikey/', ApiKey.as_view()),
+    path('profile/files/', Files.as_view()),
+    path('profile/teams/', Teams.as_view()),
+    path('profile/invitations/', Invitations.as_view()),
+    path('teams/<int:pk>/', Team.as_view()),
     *upstream_urlpatterns,
 ]

@@ -1,0 +1,22 @@
+{% extends "escr_custom/account/profile_base.html" %}
+{% load i18n escr_ui %}
+
+{% block section %}
+<section class="escr-tile" aria-labelledby="escr-account-invites">
+    <h2 class="escr-tile-title" id="escr-account-invites"><span class="escr-tile-icon">{% icon "mail" %}</span>{% trans "Invitations" %}</h2>
+    {% if page_obj.object_list %}
+    <ul class="escr-instance-rows">
+        {% for invite in page_obj %}
+        <li>
+            <span class="escr-instance-row-name">{{ invite.recipient_email|default:invite.recipient }}</span>
+            {% if invite.group %}<span class="escr-instance-row-detail">{{ invite.group }}</span>{% endif %}
+            <span class="escr-account-chip">{{ invite.get_workflow_state_display }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="escr-account-empty">{% trans "You didn't send any invitations yet." %}</p>
+    {% endif %}
+</section>
+{% include "includes/pagination.html" %}
+{% endblock %}
