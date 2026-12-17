@@ -70,9 +70,9 @@ class Leaderboard(NewUITemplateMixin, QuotasLeaderboard):
             return context
         enforce = context['enforce_quotas']
         for user in context['page_obj']:
-            user.disk = quota(user.disk_usage, user.disk_storage_limit if enforce else None)
-            user.cpu = quota(user.last_week_cpu_usage, user.cpu_minutes_limit if enforce else None)
-            user.gpu = quota(user.last_week_gpu_usage, user.gpu_minutes_limit if enforce else None)
+            user.disk = quota(user.disk_usage, user.disk_storage_limit() if enforce else None)
+            user.cpu = quota(user.last_week_cpu_usage, user.cpu_minutes_limit() if enforce else None)
+            user.gpu = quota(user.last_week_gpu_usage, user.gpu_minutes_limit() if enforce else None)
         sorting = context['sorting']
         sorted_by = context['sort'].lstrip('-')
         direction = 'descending' if context['sort'].startswith('-') else 'ascending'

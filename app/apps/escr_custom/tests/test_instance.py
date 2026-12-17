@@ -81,7 +81,7 @@ class LeaderboardTestCase(CoreFactoryTestCase):
 
     @override_settings(DISABLE_QUOTAS=False)
     def test_a_user_over_a_quota_is_flagged(self):
-        self.factory.make_user(username='heavy', disk_storage_limit=0)
+        self.factory.make_user(username='heavy', quota_disk_storage=0)
         response = self.client.get(reverse('quotas-leaderboard'), {'q': 'heavy'})
         user = list(response.context['page_obj'])[0]
         self.assertEqual(user.disk['level'], 'critical')
