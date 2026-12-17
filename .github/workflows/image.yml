@@ -111,9 +111,11 @@ jobs:
       # it), so its PyTorch layers stay the same ones hosts already have.
       - name: Build the pod image
         run: |
+          branch="${GITHUB_REF_NAME//\//-}"
           docker buildx build --builder default --load -f deploy/pod/Dockerfile \
             --build-arg SERVER_IMAGE=escriptorium:ci \
             --cache-from "type=registry,ref=${{ steps.names.outputs.image }}:pod-latest" \
+            --cache-from "type=registry,ref=${{ steps.names.outputs.image }}:pod-${branch}" \
             --cache-to type=inline \
             -t escriptorium-pod:ci .
           docker image ls escriptorium-pod:ci
