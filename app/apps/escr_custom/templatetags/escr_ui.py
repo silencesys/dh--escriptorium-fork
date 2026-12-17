@@ -5,10 +5,12 @@ Small helpers for our Django templates ({% load escr_ui %}):
   like the Vue UI's. The shapes are copied from the lucide package the front
   end uses; add one here when a template needs it.
 - {% status_level "ok" %}: a level of the instance status, icon and label.
+- {% breadcrumbs title url ... title %}: the page's breadcrumbs, for the top
+  bar (GlobalNavigation.vue reads them, as the Vue pages pass theirs).
 - {{ value|minutes }}: CPU/GPU minutes, as precise as their size needs.
 """
 from django import template
-from django.utils.html import format_html, format_html_join
+from django.utils.html import format_html, format_html_join, json_script
 from django.utils.translation import gettext_lazy as _
 
 register = template.Library()
@@ -123,6 +125,10 @@ ICONS = {
         ('circle', {'cx': '12', 'cy': '12', 'r': '10'}),
         ('path', {'d': 'M4.929 4.929 19.07 19.071'}),
     ],
+    'circle-stop': [
+        ('circle', {'cx': '12', 'cy': '12', 'r': '10'}),
+        ('rect', {'x': '9', 'y': '9', 'width': '6', 'height': '6', 'rx': '1'}),
+    ],
     'info': [
         ('circle', {'cx': '12', 'cy': '12', 'r': '10'}),
         ('path', {'d': 'M12 16v-4'}), ('path', {'d': 'M12 8h.01'}),
@@ -219,6 +225,35 @@ ICONS = {
         ('path', {'d': 'm16 3 4 4-4 4'}), ('path', {'d': 'M20 7H4'}), ('path', {'d': 'm8 21-4-4 4-4'}),
         ('path', {'d': 'M4 17h16'}),
     ],
+    'scan-text': [
+        ('path', {'d': 'M3 7V5a2 2 0 0 1 2-2h2'}), ('path', {'d': 'M17 3h2a2 2 0 0 1 2 2v2'}),
+        ('path', {'d': 'M21 17v2a2 2 0 0 1-2 2h-2'}), ('path', {'d': 'M7 21H5a2 2 0 0 1-2-2v-2'}),
+        ('path', {'d': 'M7 8h8'}), ('path', {'d': 'M7 12h10'}), ('path', {'d': 'M7 16h6'}),
+    ],
+    'pen-line': [
+        ('path', {'d': 'M13 21h8'}),
+        ('path', {'d': 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 '
+                       '.623.622l4.353-1.32a2 2 0 0 0 .83-.497z'}),
+    ],
+    'brain-circuit': [
+        ('path', {'d': 'M12 13h4'}), ('path', {'d': 'M12 18h6a2 2 0 012 2v1'}), ('path', {'d': 'M12 8h8'}),
+        ('path', {'d': 'M12 9a4.17 4.17 0 01-3 4'}), ('path', {'d': 'M16 8V5a2 2 0 012-2'}),
+        ('path', {'d': 'M6 18a4 4 0 01-2-7.465'}), ('path', {'d': 'M6.004 5.125a4 4 0 00-2.526 5.77'}),
+        ('path', {'d': 'M6.294 6.294A3 3 0 1112 5v13a4 4 0 11-7.967-.518'}),
+        ('circle', {'cx': '16', 'cy': '13', 'r': '0.5', 'fill': 'currentColor'}),
+        ('circle', {'cx': '18', 'cy': '3', 'r': '0.5', 'fill': 'currentColor'}),
+        ('circle', {'cx': '20', 'cy': '21', 'r': '0.5', 'fill': 'currentColor'}),
+        ('circle', {'cx': '20', 'cy': '8', 'r': '0.5', 'fill': 'currentColor'}),
+    ],
+    'log-in': [
+        ('path', {'d': 'm10 17 5-5-5-5'}), ('path', {'d': 'M15 12H3'}),
+        ('path', {'d': 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4'}),
+    ],
+    'book-open': [
+        ('path', {'d': 'M12 5v16'}),
+        ('path', {'d': 'M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 '
+                       '00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z'}),
+    ],
 }
 
 # a level of the instance status (escriptorium/status.py): icon and words,
@@ -251,6 +286,15 @@ def status_level(status):
     """An instance status level ('ok', 'warning'...) as icon and label."""
     name, label = LEVELS.get(status, ('info', status))
     return format_html('<span class="escr-level escr-level--{}">{}{}</span>', status, icon(name, 14), label)
+
+
+@register.simple_tag
+def breadcrumbs(*parts):
+    """Titles and links in turn, ending with the page's own title."""
+    items = [{'title': str(title), 'href': href} for title, href in zip(parts[0::2], parts[1::2])]
+    if len(parts) % 2:
+        items.append({'title': str(parts[-1])})
+    return json_script(items, 'escr-breadcrumbs')
 
 
 @register.filter

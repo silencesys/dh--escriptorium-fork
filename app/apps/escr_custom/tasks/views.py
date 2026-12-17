@@ -12,11 +12,12 @@ the new UI.
 """
 from datetime import date, timedelta
 
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views import View
@@ -24,8 +25,10 @@ from escr_custom.remote import turns
 from escr_custom.remote.models import RemoteTrainingJob as Job
 from escr_custom.runs.display import run_display
 from escr_custom.runs.models import TrainingRun
+from escr_custom.training import stopping
+from escr_custom.training.hooks import TRAINING_TASKS
 
-from reporting.models import TaskReport
+from reporting.models import TASK_FINAL_STATES, TaskReport
 from reporting.views import ReportDetail, ReportList
 
 DAYS = 14
@@ -356,7 +359,44 @@ class TaskDetail(NewUITemplateMixin, ReportDetail):
         runs = TrainingRun.objects.filter(task_id=report.task_id).select_related('model', 'remote_job') \
             .order_by('part') if report.task_id else []
         context['trainings'] = [run_display(run, report) for run in runs]
+        if (report.method in TRAINING_TASKS and report.user_id == self.request.user.pk
+                and report.workflow_state not in TASK_FINAL_STATES):
+            context['stop'] = {'asked': stopping.requested(report.task_id)}
         return context
+
+
+class StopTraining(LoginRequiredMixin, View):
+    """
+    Stops a training of the user's, from its task page. One that trains ends
+    after its current epoch and keeps its best model (training/stopping.py).
+    One that has nothing to keep yet is canceled: still queued, or on
+    RunPod while its GPU starts.
+    """
+
+    def post(self, request, pk):
+        report = get_object_or_404(TaskReport.objects.filter(user=request.user), pk=pk)
+        if report.method not in TRAINING_TASKS or report.workflow_state in TASK_FINAL_STATES:
+            raise Http404
+        job = Job.objects.filter(user=request.user, task_id=report.task_id).first() if report.task_id else None
+        not_training = job and job.status in (Job.QUEUED, Job.STARTING)
+        if report.workflow_state == TaskReport.WORKFLOW_STATE_QUEUED or not_training:
+            if not_training:
+                # its worker sees it within seconds and terminates the pod
+                Job.objects.filter(pk=job.pk, status__in=(Job.QUEUED, Job.STARTING)).update(
+                    status=Job.CANCELED, message='Canceled by its user.', finished_at=timezone.now())
+            if report.workflow_state == TaskReport.WORKFLOW_STATE_QUEUED:
+                report.cancel(request.user.username)
+                if report.ocr_model:
+                    report.ocr_model.cancel_training(revoke_task=False, username=request.user.username)
+                if job:
+                    turns.try_send_next(request.user.pk)
+            messages.info(request, _('The training is canceled.'))
+        else:
+            stopping.request(report.task_id)
+            report.append(f'Stop asked by user {request.user.username}: '
+                          'it ends after its current epoch and keeps its best model.')
+            messages.info(request, _('The training ends after its current epoch and keeps its best model.'))
+        return redirect('report-detail', report.pk)
 
 
 class CancelWaiting(LoginRequiredMixin, View):

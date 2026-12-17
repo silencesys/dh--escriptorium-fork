@@ -205,6 +205,14 @@ EXTRA_PREFIX = 'escr_'
 MAX_METRICS = 60
 
 
+def finish(trainer):
+    """Ends a fit after the current epoch, before its minimum of epochs too,
+    as when it stops improving: the best checkpoint is the model."""
+    trainer.fit_loop.min_epochs = 0
+    trainer.fit_loop.epoch_loop.min_steps = None
+    trainer.should_stop = True
+
+
 def _number(value):
     try:
         number = float(value)

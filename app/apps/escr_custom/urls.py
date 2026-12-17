@@ -9,10 +9,11 @@ from django.urls import include, path
 from escriptorium.urls import urlpatterns as upstream_urlpatterns
 
 from .account.views import ApiKey, Files, Invitations, Profile, Team, Teams
-from .instance.views import Leaderboard, instance_status
-from .tasks.views import CancelWaiting, MyTasks, TaskDetail
+from .instance.views import Home, Leaderboard, instance_status
+from .tasks.views import CancelWaiting, MyTasks, StopTraining, TaskDetail
 
 urlpatterns = [
+    path('', Home.as_view()),
     path('api/custom/', include('escr_custom.training.urls')),
     path('api/custom/', include('escr_custom.covers.urls')),
     path('api/custom/remote-training/', include('escr_custom.remote.urls')),
@@ -21,6 +22,7 @@ urlpatterns = [
     path('quotas/instance/', staff_member_required(Leaderboard.as_view())),
     path('instance/status/', instance_status),
     path('quotas/runpod/<int:pk>/cancel/', CancelWaiting.as_view(), name='remote-training-cancel'),
+    path('quotas/<int:pk>/stop/', StopTraining.as_view(), name='training-stop'),
     path('', include('escr_custom.runs.urls')),
     path('profile/', Profile.as_view()),
     path('profile/apikey/', ApiKey.as_view()),

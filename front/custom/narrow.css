@@ -3,7 +3,8 @@
  * 720px column in the middle of the page, its title included. Ours wrap their
  * content in .escr-narrow (profile, teams: templates/escr_custom/account);
  * upstream's, recognised by what they hold, centre their children the same
- * way: a model's shares, stopping a share, uploading a model, inviting users.
+ * way: a model's shares, stopping a share, uploading a model, inviting users;
+ * signing in, narrower.
  * Then the pieces of the profile and teams pages, built on the tiles and rows
  * of the tasks and status pages (tasks.css, instance.css).
  */
@@ -29,6 +30,31 @@ html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:is(
 /* upstream paints those pages' containers as half-width cards */
 html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(> .container input[name="mode"]) > .container {
     max-width: none;
+}
+
+/* signing in (registration/login.html): a card in a column of its own, a
+   little down the page, the title centred above it */
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(.login-panel) {
+    display: grid;
+    grid-template-columns: minmax(0, 400px);
+    align-content: start;
+    justify-content: center;
+    padding-top: 12vh;
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(.login-panel) > h1 {
+    margin-bottom: 20px;
+    text-align: center;
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(.login-panel) > .container {
+    max-width: none;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(.login-panel) :is(.row, .col-md-4) {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    flex: none;
 }
 
 /* inviting users: Single / Bulk as the page tabs' track (headers.css) */

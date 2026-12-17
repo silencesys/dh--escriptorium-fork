@@ -37,6 +37,7 @@ from .options import (
     kraken_defaults,
     max_batch_size,
 )
+from .validation import SPREADS
 
 JOBS = {
     RECOGNITION: (CollectionRecognizeSerializer, 'train_from_collection'),
@@ -111,6 +112,7 @@ class TrainingInfoView(APIView):
                 'optimizer': OPTIMIZERS,
                 'normalization': NORMALIZATIONS,
                 'architecture': list(ARCHITECTURES),
+                'validation_spread': SPREADS,
             },
             'limits': {'batch_size': max_batch_size()},
             'remote': remote_info(request.user),

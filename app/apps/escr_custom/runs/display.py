@@ -327,7 +327,7 @@ LABELS = {
     'augment': _('Augmentation'), 'quit': _('Stops'), 'lag': _('Patience (epochs)'),
     'min_delta': _('Min. improvement'), 'warmup': _('Warmup steps'),
     'normalization': _('Unicode normalization'), 'normalize_whitespace': _('Normalize whitespace'),
-    'line_height': _('Line height'), 'pad': _('Padding'),
+    'line_height': _('Line height'), 'pad': _('Padding'), 'validation': _('Validated on'),
 }
 
 

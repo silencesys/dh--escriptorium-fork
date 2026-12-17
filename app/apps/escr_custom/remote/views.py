@@ -22,6 +22,7 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+from escr_custom.training import stopping
 
 from .models import RemoteTrainingJob as Job
 
@@ -208,7 +209,8 @@ class EpochView(RunnerView):
             if not any(event['epoch'] == epoch for event in job.events):
                 job.events = [*job.events, {'epoch': epoch, 'metrics': metrics, 'files': files}]
                 job.save(update_fields=['events'])
-        return JsonResponse({'stop': False})
+        # its user asked it to stop: the pod ends the fit, keeping the best
+        return JsonResponse({'stop': False, 'finish': stopping.requested(self.job.task_id)})
 
 
 class DoneView(RunnerView):

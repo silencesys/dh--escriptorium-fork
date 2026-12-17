@@ -1,0 +1,200 @@
+/*
+ * Home page (escr_custom/instance/home.html), as seen signed out: what
+ * eScriptorium is beside a folio it has segmented, what it does in four
+ * cards, and a quiet footer with the links, credits and funding.
+ */
+html:has(#main.escr-vue-enabled) .escr-home {
+    display: flex;
+    flex-flow: column;
+    gap: 56px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 40px 24px 32px;
+    color: var(--text1);
+}
+
+/* ---- hero ---- */
+html:has(#main.escr-vue-enabled) .escr-home-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+    align-items: center;
+    gap: 56px;
+}
+html:has(#main.escr-vue-enabled) .escr-home .escr-home-intro h1 {
+    margin: 0 0 16px;
+    font-size: 48px;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+}
+html:has(#main.escr-vue-enabled) .escr-home-intro :is(.escr-home-lead, .lead) {
+    max-width: 34em;
+    margin: 0 0 28px;
+    color: var(--text2);
+    font-size: 18px;
+    line-height: 1.55;
+}
+html:has(#main.escr-vue-enabled) .escr-home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+/* a folio on a second sheet, as a page of a document */
+html:has(#main.escr-vue-enabled) .escr-home-folio {
+    margin: 0 10px 10px 0;
+    padding: 10px;
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+    background-color: var(--background1);
+    box-shadow:
+        10px 10px 0 -1px var(--background1),
+        10px 10px 0 0 var(--divider),
+        0 24px 48px -24px var(--drop-shadow);
+}
+html:has(#main.escr-vue-enabled) .escr-home-folio img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+}
+
+/* ---- what it does ---- */
+html:has(#main.escr-vue-enabled) .escr-home-features {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+html:has(#main.escr-vue-enabled) .escr-home-features li {
+    padding: 20px;
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    background-color: var(--background1);
+}
+html:has(#main.escr-vue-enabled) .escr-home-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    background-color: var(--selected-background);
+    color: var(--primary);
+}
+html:has(#main.escr-vue-enabled) .escr-home-features h2 {
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+}
+html:has(#main.escr-vue-enabled) .escr-home-features p {
+    margin: 0;
+    color: var(--text2);
+    font-size: 13px;
+    line-height: 20px;
+}
+
+/* ---- the instance's host (CUSTOM_CONTRIBUTORS), as upstream draws it ---- */
+html:has(#main.escr-vue-enabled) .escr-home-host {
+    justify-content: center;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-home-host .card {
+    background-color: transparent;
+}
+html:has(#main.escr-vue-enabled) .escr-home-host h3 {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+/* ---- footer ---- */
+html:has(#main.escr-vue-enabled) .escr-home-footer {
+    display: flex;
+    flex-flow: column;
+    gap: 32px;
+    padding-top: 32px;
+    border-top: 1px solid var(--divider);
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .escr-home-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 24px;
+}
+html:has(#main.escr-vue-enabled) .escr-home-footer :is(h2, h5) {
+    margin: 0 0 10px;
+    color: var(--text1);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+}
+html:has(#main.escr-vue-enabled) .escr-home-footer ul {
+    margin: 0 0 20px;
+    padding: 0;
+    list-style: none;
+}
+html:has(#main.escr-vue-enabled) .escr-home-footer li {
+    line-height: 26px;
+}
+html:has(#main.escr-vue-enabled) .escr-home-footer a {
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .escr-home-footer a:hover {
+    color: var(--primary);
+}
+html:has(#main.escr-vue-enabled) .escr-home-muted {
+    color: var(--text2);
+}
+/* an instance's own footer column (CUSTOM_HOME) */
+html:has(#main.escr-vue-enabled) .escr-home-extra {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-home-legal {
+    max-width: 72em;
+    color: var(--text2);
+    font-size: 12px;
+    line-height: 18px;
+}
+html:has(#main.escr-vue-enabled) .escr-home-legal p {
+    margin: 0 0 6px;
+}
+
+/* logos an instance includes: the variant drawn for the theme
+   (files named _Dark are for light backgrounds) */
+html:has(#main.escr-vue-enabled) .escr-home img[src*="Dark.png"],
+html.dark-mode:has(#main.escr-vue-enabled) .escr-home img[src*="Light.png"] {
+    display: inline-block !important;
+}
+html:has(#main.escr-vue-enabled) .escr-home img[src*="Light.png"],
+html.dark-mode:has(#main.escr-vue-enabled) .escr-home img[src*="Dark.png"] {
+    display: none !important;
+}
+
+@media (max-width: 900px) {
+    html:has(#main.escr-vue-enabled) .escr-home {
+        gap: 40px;
+        padding-top: 24px;
+    }
+    html:has(#main.escr-vue-enabled) .escr-home-hero {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+    }
+    html:has(#main.escr-vue-enabled) .escr-home-folio {
+        width: min(100%, 360px);
+        justify-self: center;
+    }
+    html:has(#main.escr-vue-enabled) .escr-home-features {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 560px) {
+    html:has(#main.escr-vue-enabled) .escr-home .escr-home-intro h1 {
+        font-size: 36px;
+    }
+    html:has(#main.escr-vue-enabled) .escr-home-features {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

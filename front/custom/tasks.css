@@ -733,18 +733,11 @@ html:has(#main.escr-vue-enabled) .escr-tasks-sub {
 html:has(#main.escr-vue-enabled) .escr-task {
     gap: 0;
 }
-html:has(#main.escr-vue-enabled) .escr-task-back {
-    display: inline-flex;
-    align-items: center;
-    align-self: flex-start;
-    gap: 6px;
-    margin-bottom: 12px;
-    color: var(--text2);
-    font-size: 13px;
-}
-html:has(#main.escr-vue-enabled) .escr-task-back:hover {
-    color: var(--text1);
-    text-decoration: none;
+/* the title, its state line and the facts under them, given room: the
+   page's blocks have no gap of their own */
+html:has(#main.escr-vue-enabled) .escr-tasks.escr-task > .escr-page-head {
+    row-gap: 8px;
+    margin-bottom: var(--page-head-gap);
 }
 /* the state line under the title (headers.css) */
 html:has(#main.escr-vue-enabled) .escr-task-state {

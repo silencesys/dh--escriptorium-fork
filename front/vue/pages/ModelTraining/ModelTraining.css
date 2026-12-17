@@ -32,7 +32,7 @@
 /* ---- body: the data, and the panel ---- */
 .escr-model-training .escr-training-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
+    grid-template-columns: minmax(0, 1fr) 460px;
     gap: 24px;
     flex: 1 1 auto;
     min-height: 0;

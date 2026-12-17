@@ -1,12 +1,13 @@
 """
-The leaderboard and the instance status in the new UI (escr_custom.instance).
+The home page, the leaderboard and the instance status in the new UI
+(escr_custom.instance).
 """
 from unittest import mock
 
 from django.template.loader import get_template
 from django.test import SimpleTestCase, override_settings
 from django.urls import resolve, reverse
-from escr_custom.instance.views import Leaderboard, instance_status, quota
+from escr_custom.instance.views import Home, Leaderboard, instance_status, quota
 
 from core.tests.factory import CoreFactoryTestCase
 from reporting.views import QuotasLeaderboard
@@ -42,10 +43,13 @@ class SeamsTestCase(SimpleTestCase):
     """Fails when upstream moves what these pages build on."""
 
     def test_our_views_take_upstreams_urls(self):
+        self.assertIs(resolve(reverse('home')).func.view_class, Home)
         self.assertIs(resolve(reverse('quotas-leaderboard')).func.view_class, Leaderboard)
         self.assertIs(resolve(reverse('instance-status')).func, instance_status)
 
     def test_templates_exist(self):
+        get_template(Home.template_name)
+        get_template(Home.upstream_template_name)
         get_template(Leaderboard.template_name)
         get_template(Leaderboard.upstream_template_name)
         get_template('escr_custom/instance/status.html')
@@ -61,6 +65,21 @@ class QuotaTestCase(SimpleTestCase):
         over = quota(150, 100)
         self.assertEqual((over['percentage'], over['level']), (100, 'critical'))
         self.assertEqual(quota(0, 0)['level'], 'critical')
+
+
+class HomeTestCase(CoreFactoryTestCase):
+
+    def test_visitors_get_our_page(self):
+        response = self.client.get(reverse('home'))
+        self.assertTemplateUsed(response, Home.template_name)
+        self.assertContains(response, reverse('login'))
+        self.assertContains(response, response.context['KRAKEN_VERSION'])
+
+    def test_legacy_ui_keeps_upstreams_page(self):
+        user = self.factory.make_user(legacy_mode=True)
+        self.client.force_login(user)
+        response = self.client.get(reverse('home'))
+        self.assertTemplateUsed(response, Home.upstream_template_name)
 
 
 class LeaderboardTestCase(CoreFactoryTestCase):

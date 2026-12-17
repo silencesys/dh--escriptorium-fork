@@ -79,7 +79,7 @@ def plain(value):
     return value
 
 
-def begin(kwargs, kind, task_id, architecture=None, options=None, remote_job=None):
+def begin(kwargs, kind, task_id, architecture=None, options=None, remote_job=None, validation=None):
     """A new run for the trainer about to be made with `kwargs`; adds the
     recorder to its callbacks. Only inside a training task."""
     if not task_id:
@@ -97,6 +97,8 @@ def begin(kwargs, kind, task_id, architecture=None, options=None, remote_job=Non
             }.items()}
             if options.get('batch_size'):
                 settings['options']['batch_size'] = options['batch_size']
+        if validation:
+            settings['validation'] = validation
         max_epochs = kwargs.get('max_epochs')
         run = TrainingRun.objects.create(
             user_id=report.user_id if report else getattr(es_model, 'owner_id', None),

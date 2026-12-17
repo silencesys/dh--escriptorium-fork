@@ -28,7 +28,9 @@ function mountNav({ isStaff = false, isSuperuser = false } = {}) {
 
 describe("GlobalNavigation", () => {
     beforeAll(() => {
-        window.matchMedia = jest.fn().mockReturnValue({ matches: false });
+        window.matchMedia = jest.fn().mockReturnValue({
+            matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn(),
+        });
     });
 
     const statusLink = (wrapper) => wrapper.find("a[href=\"/instance/status/\"]");
@@ -47,5 +49,27 @@ describe("GlobalNavigation", () => {
         const wrapper = mountNav({ isStaff: true, isSuperuser: true });
         expect(statusLink(wrapper).exists()).toBe(true);
         expect(statusLink(wrapper).text()).toBe("Instance Status");
+    });
+
+    const crumbsOf = async () => {
+        const wrapper = mountNav();
+        await wrapper.vm.$nextTick();
+        return wrapper.find(".escr-topbar .escr-breadcrumbs");
+    };
+
+    it("shows a Django page's breadcrumbs in the top bar, else its title", async () => {
+        document.title = "eScriptorium - Train";
+        expect((await crumbsOf()).text()).toBe("Train");
+        const data = document.createElement("script");
+        data.id = "escr-breadcrumbs";
+        data.type = "application/json";
+        data.textContent = JSON.stringify([
+            { title: "My Tasks", href: "/quotas/" }, { title: "Train" },
+        ]);
+        document.body.appendChild(data);
+        const crumbs = await crumbsOf();
+        expect(crumbs.find("a[href=\"/quotas/\"]").text()).toBe("My Tasks");
+        expect(crumbs.findAll("li").at(1).text()).toBe("Train");
+        data.remove();
     });
 });

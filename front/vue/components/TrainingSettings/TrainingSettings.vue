@@ -242,6 +242,48 @@
             </fieldset>
 
             <fieldset class="escr-settings-group">
+                <legend>Validation</legend>
+                <div class="escr-settings-grid">
+                    <label
+                        v-if="isRecognition"
+                        class="escr-setting escr-setting--wide"
+                    >
+                        <span>Validate on</span>
+                        <select
+                            v-model="fields.validation"
+                            :disabled="disabled"
+                        >
+                            <option value="">Whole images, never trained on</option>
+                            <option value="lines">Random lines from every image</option>
+                        </select>
+                    </label>
+                    <template v-if="holdsOutImages">
+                        <label class="escr-setting">
+                            <span>Images held out</span>
+                            <input
+                                v-model="fields.validation_pages"
+                                type="number"
+                                min="1"
+                                placeholder="1 in 10"
+                                :disabled="disabled"
+                            >
+                        </label>
+                        <label class="escr-setting">
+                            <span>Taken from</span>
+                            <select
+                                v-model="fields.validation_spread"
+                                :disabled="disabled"
+                            >
+                                <option value="">Start, middle and end</option>
+                                <option value="even">Spread evenly</option>
+                                <option value="random">Random</option>
+                            </select>
+                        </label>
+                    </template>
+                </div>
+            </fieldset>
+
+            <fieldset class="escr-settings-group">
                 <legend>Advanced</legend>
                 <div class="escr-settings-grid">
                     <label class="escr-setting escr-setting--wide">
@@ -324,6 +366,7 @@ const LEARNING_RATES = ["1e-2", "5e-3", "1e-3", "5e-4", "3e-4", "2e-4", "1e-4", 
 const NUMBER_FIELDS = [
     "epochs", "min_epochs", "lag", "lrate", "warmup", "freeze_backbone", "batch_size",
     "rop_patience", "rop_factor", "step_size", "gamma", "cos_t_max", "cos_min_lr",
+    "validation_pages",
 ];
 
 export default {
@@ -396,6 +439,9 @@ export default {
                 variant: "",
                 augment: false,
                 normalization: "",
+                validation: "",
+                validation_pages: "",
+                validation_spread: "",
                 extra: "",
             },
         };
@@ -443,6 +489,12 @@ export default {
                 : "blla";
             return byArch[arch] || Object.values(byArch)[0] || {};
         },
+        /**
+         * Whether whole images are held out (segmentation always does)
+         */
+        holdsOutImages() {
+            return !this.isRecognition || this.fields.validation !== "lines";
+        },
         scheduleParams() {
             return SCHEDULE_PARAMS[this.fields.schedule || this.defaults.schedule] || [];
         },
@@ -466,6 +518,7 @@ export default {
             if (f.stopEarly) usable.add("lag");
             if (this.isRecognition && this.hasBaseModel) usable.add("freeze_backbone");
             if (this.isRecognition) usable.add("batch_size");
+            if (this.holdsOutImages) usable.add("validation_pages");
             NUMBER_FIELDS.forEach((key) => {
                 const value = Number(f[key]);
                 if (usable.has(key) && f[key] !== "" && f[key] !== null && Number.isFinite(value)) {
@@ -485,6 +538,8 @@ export default {
             if (f.schedule) options.schedule = f.schedule;
             if (f.augment) options.augment = true;
             if (f.normalization) options.normalization = f.normalization;
+            if (!this.holdsOutImages) options.validation = "lines";
+            else if (f.validation_spread) options.validation_spread = f.validation_spread;
             if (this.isRecognition && !this.hasBaseModel && f.architecture) {
                 options.architecture = f.architecture;
             }

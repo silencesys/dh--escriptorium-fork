@@ -1,4 +1,5 @@
 import Vue from "vue";
+import baseSettings from "./baseSettings";
 
 /*
  * Collapsed state of the global navigation, shared by the navigation and the
@@ -19,12 +20,17 @@ const applyClass = (collapsed) => {
     document.documentElement.classList.toggle("escr-nav-collapsed", collapsed);
 };
 
-export const navState = Vue.observable({ collapsed: read() });
+// signed out (home, sign in), the navigation has nothing to show: it stays
+// narrowed, without changing the user's choice for when they are signed in
+const locked = baseSettings.signedOut;
+
+export const navState = Vue.observable({ collapsed: locked || read(), locked });
 
 // applied as soon as the bundle runs, so the page doesn't jump once the nav mounts
 applyClass(navState.collapsed);
 
 export function setNavCollapsed(collapsed) {
+    if (navState.locked) return;
     navState.collapsed = collapsed;
     applyClass(collapsed);
     try {

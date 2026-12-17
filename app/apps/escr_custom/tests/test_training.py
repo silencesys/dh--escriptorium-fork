@@ -3,17 +3,22 @@ Run with our settings:
 
     DJANGO_SETTINGS_MODULE=apps.escr_custom.settings python manage.py test escr_custom
 """
+import os
 from unittest import mock
 
+import numpy as np
+from django.conf import settings
+from django.db.models import F
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
+from escr_custom.training import hooks, stopping
+from escr_custom.training.options import TrainingOptionsSerializer, split
+from escr_custom.training.validation import DEFAULT_RULE, pick
 
 from core import tasks
-from core.models import VirtualCollection
+from core.models import DocumentPart, LineTranscription, VirtualCollection
 from core.tests.factory import CoreFactoryTestCase
-from escr_custom.training import hooks
 from reporting.models import TaskGroup
-from escr_custom.training.options import TrainingOptionsSerializer, split
 
 
 class _Task:
@@ -107,6 +112,161 @@ class OptionsTestCase(SimpleTestCase):
         self.assertFalse(validate({'freeze_backbone': 10}, has_base_model=False)[0])
         self.assertTrue(validate({'freeze_backbone': 10}, has_base_model=True)[0])
         self.assertFalse(validate({'architecture': 'ppocrv6'}, has_base_model=True)[0])
+
+
+class ValidationRuleTestCase(SimpleTestCase):
+
+    def test_start_middle_and_end_as_the_notebook_picks_them(self):
+        self.assertEqual(pick(list(range(84)), 10, 'start_mid_end'), [0, 1, 2, 3, 40, 41, 42, 81, 82, 83])
+
+    def test_a_tenth_by_default_and_always_one_page_to_train_on(self):
+        self.assertEqual(len(pick(list(range(84)), None, 'start_mid_end')), 8)
+        self.assertEqual(pick([0, 1], 5, 'start_mid_end'), [0])
+        self.assertEqual(pick([0], None, 'start_mid_end'), [])
+
+    def test_even_and_random(self):
+        self.assertEqual(pick(list(range(9)), 5, 'even'), [0, 2, 4, 6, 8])
+        chosen = pick(list(range(50)), 4, 'random')
+        self.assertEqual(len(chosen), 4)
+        self.assertEqual(pick(list(range(50)), 4, 'random'), chosen)
+
+    def test_options(self):
+        self.assertEqual(split({})['validation'], DEFAULT_RULE)
+        ok, serializer = validate({'validation_pages': 10, 'validation_spread': 'even'})
+        self.assertTrue(ok, serializer.errors)
+        self.assertEqual(split(serializer.validated_data)['validation'], {'pages': 10, 'spread': 'even'})
+        ok, serializer = validate({'validation': 'lines'})
+        self.assertTrue(ok, serializer.errors)
+        self.assertIsNone(split(serializer.validated_data)['validation'])
+        self.assertFalse(validate({'validation': 'lines'}, job='segmentation')[0])
+        self.assertFalse(validate({'validation_spread': 'middle'})[0])
+
+
+def upstream_recognition(qs):
+    """How upstream's train_ splits its lines, building both datasets."""
+    ground_truth = list(qs.values('content', baseline=F('line__baseline'), mask=F('line__mask'),
+                                  image=F('line__document_part__image')))
+    np.random.default_rng(1).shuffle(ground_truth)
+    partition = int(len(ground_truth) / 10)
+    return (tasks.make_recognition_segmentation(ground_truth[partition:]),
+            tasks.make_recognition_segmentation(ground_truth[:partition]),
+            hooks.validated_on())
+
+
+def upstream_segmentation(qs):
+    """How upstream's segtrain_ splits its images, building both datasets."""
+    partition = max(1, int(qs.count() / 10))
+    return (tasks.make_segmentation_training_data(qs[partition:]),
+            tasks.make_segmentation_training_data(qs[:partition]))
+
+
+class HeldOutImagesTestCase(CoreFactoryTestCase):
+
+    def setUp(self):
+        super().setUp()
+        document = self.factory.make_document()
+        transcription = self.factory.make_transcription(document=document)
+        self.parts = [self.factory.make_part(document=document) for _ in range(12)]
+        for part in self.parts:
+            self.factory.make_content(part, amount=3, transcription=transcription)
+        self.lines = LineTranscription.objects.filter(transcription=transcription)
+        self.train = hooks._wrap_ground_truth(upstream_recognition, hooks.validation.recognition_split)
+        self.segtrain = hooks._wrap_ground_truth(upstream_segmentation, hooks.validation.segmentation_split)
+
+    def tearDown(self):
+        hooks._end(task=_Task)
+        super().tearDown()
+
+    def images(self, parts):
+        return {os.path.join(settings.MEDIA_ROOT, part.image.name) for part in parts}
+
+    def recognition_images(self, segmentations):
+        return {s.imagename for s in segmentations}
+
+    def test_recognition_validates_on_the_chosen_images(self):
+        hooks._start(task=_Task, kwargs={hooks.OPTIONS_KWARG: {'validation_pages': 3}})
+        training, validating, described = self.train(self.lines)
+        held = [self.parts[0], self.parts[5], self.parts[11]]
+        self.assertEqual(self.recognition_images(validating), self.images(held))
+        self.assertEqual(self.recognition_images(training), self.images(self.parts) - self.images(held))
+        self.assertEqual(sum(len(s.lines) for s in training), 27)
+        self.assertEqual(described, '3 of 12 images, start, middle and end')
+
+    def test_without_options_a_tenth_of_the_images(self):
+        hooks._start(task=_Task, kwargs={})
+        training, validating, _described = self.train(self.lines)
+        self.assertEqual(self.recognition_images(validating), self.images(self.parts[:1]))
+
+    def test_random_lines_leave_upstream_alone(self):
+        hooks._start(task=_Task, kwargs={hooks.OPTIONS_KWARG: {'validation': 'lines'}})
+        training, validating, described = self.train(self.lines)
+        self.assertEqual(sum(len(s.lines) for s in validating), 3)
+        self.assertEqual(described, 'random lines')
+
+    def test_too_few_images_leave_upstream_alone(self):
+        hooks._start(task=_Task, kwargs={})
+        training, validating, _described = self.train(self.lines.filter(line__document_part=self.parts[0]))
+        self.assertEqual(sum(len(s.lines) for s in training), 3)
+        self.assertEqual(validating, [])
+
+    def test_segmentation_validates_on_the_chosen_images(self):
+        hooks._start(task=_SegTask, kwargs={hooks.OPTIONS_KWARG: {'validation_pages': 2,
+                                                                  'validation_spread': 'even'}})
+        qs = DocumentPart.objects.filter(pk__in=[p.pk for p in self.parts]).prefetch_related('lines')
+        training, validating = self.segtrain(qs)
+        held = [self.parts[0], self.parts[11]]
+        self.assertEqual({d['doc'].imagename for d in validating}, {p.image.path for p in held})
+        self.assertEqual(len(training), 10)
+        hooks._end(task=_SegTask)
+
+
+LOCAL_CACHE = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+
+
+@override_settings(CACHES=LOCAL_CACHE)
+class StoppingTestCase(SimpleTestCase):
+
+    def tearDown(self):
+        hooks._end(task=_Task)
+
+    def test_a_fit_ends_after_the_epoch_asked_before_its_minimum(self):
+        import torch
+        from lightning.pytorch import LightningModule, Trainer
+        from torch.utils.data import DataLoader, TensorDataset
+
+        class Tiny(LightningModule):
+            def __init__(self):
+                super().__init__()
+                self.layer = torch.nn.Linear(1, 1)
+
+            def training_step(self, batch, index):
+                return self.layer(batch[0]).sum()
+
+            def configure_optimizers(self):
+                return torch.optim.SGD(self.parameters(), lr=0.1)
+
+            def train_dataloader(self):
+                return DataLoader(TensorDataset(torch.ones(4, 1)), batch_size=2)
+
+        trainer = Trainer(accelerator='cpu', min_epochs=5, max_epochs=10, logger=False,
+                          enable_checkpointing=False, enable_progress_bar=False,
+                          enable_model_summary=False, callbacks=[stopping.callback('task-a')])
+        stopping.request('task-a')
+        trainer.fit(Tiny())
+        self.assertEqual(trainer.current_epoch, 1)
+
+    def test_nothing_asked_nothing_stops(self):
+        trainer = mock.Mock(should_stop=False)
+        stopping.callback('task-b').on_train_epoch_end(trainer, None)
+        self.assertFalse(trainer.should_stop)
+
+    def test_every_training_on_this_server_checks(self):
+        hooks._start(task=_Task, kwargs={}, task_id='task-c')
+        trainer = mock.Mock()
+        with mock.patch('escr_custom.runs.recorder.begin'):
+            hooks._wrap_trainer(trainer)(callbacks=[])
+        callbacks = trainer.call_args.kwargs['callbacks']
+        self.assertEqual([type(c).__name__ for c in callbacks], ['StopWhenAsked'])
 
 
 class HooksTestCase(SimpleTestCase):

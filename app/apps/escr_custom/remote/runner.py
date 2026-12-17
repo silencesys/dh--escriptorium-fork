@@ -182,8 +182,12 @@ def make_reporter(api, run, folder):
             seconds = time.monotonic() - self.started if self.started else None
             metrics = bundle.epoch_metrics(trainer, seconds)
             log.info('Epoch %s: %s', trainer.current_epoch, metrics)
-            stop_if_told(api.json('POST', f'run/{run}/epoch/', {
-                'epoch': int(trainer.current_epoch), 'metrics': metrics, 'files': files}))
+            answer = api.json('POST', f'run/{run}/epoch/', {
+                'epoch': int(trainer.current_epoch), 'metrics': metrics, 'files': files})
+            stop_if_told(answer)
+            if answer.get('finish'):
+                log.info('Its user stopped the training: it ends after this epoch.')
+                bundle.finish(trainer)
 
     return Reporter()
 

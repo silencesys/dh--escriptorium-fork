@@ -1,6 +1,7 @@
 """
-The staff's pages about the whole instance, in the new UI: the leaderboard
-(/quotas/instance/) and the instance status (/instance/status/).
+The instance's own pages, in the new UI: the home page (/), and for the
+staff the leaderboard (/quotas/instance/) and the instance status
+(/instance/status/).
 
 Upstream's data, unchanged; our templates (escr_custom/instance/), with
 upstream's for users of the legacy UI.
@@ -14,6 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 from escr_custom.tasks.views import NewUITemplateMixin, level, task_kind
 
+from core.views import Home as UpstreamHome
 from escriptorium import views as upstream_views
 from reporting.views import QuotasLeaderboard
 
@@ -48,6 +50,11 @@ SERVICES = {
     'elasticsearch': _('Search'),
     'migrations': _('Migrations'),
 }
+
+
+class Home(NewUITemplateMixin, UpstreamHome):
+    template_name = 'escr_custom/instance/home.html'
+    upstream_template_name = 'core/home.html'
 
 
 def quota(used, limit):

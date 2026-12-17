@@ -14,6 +14,8 @@ const cookie = (name) => document.cookie.split("; ")
 
 export default {
     isAuthenticated: flag("is-authenticated"),
+    // said by the base template: not merely the absence of the flag
+    signedOut: mountPoint?.getAttribute(":is-authenticated") === "false",
     searchDisabled: flag("search-disabled"),
     csrfToken: mountPoint?.getAttribute("csrf-token") || cookie("csrftoken"),
 };

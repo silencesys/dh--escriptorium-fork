@@ -171,6 +171,7 @@
             </div>
         </div>
         <button
+            v-if="!collapseLocked"
             v-tooltip="navTip('Expand sidebar')"
             type="button"
             class="escr-globalnav-icon escr-nav-collapse"
@@ -184,16 +185,12 @@
         </button>
         <!--
             Top bar, on one line with the logo: the page's breadcrumbs (passed
-            by EscrPage) or, when the page has none, its title; the profile
-            menu on the right.
+            by EscrPage, or by a Django page's {% breadcrumbs %}) or, when the
+            page has none, its title; the profile menu on the right.
         -->
         <header class="escr-topbar">
             <slot name="crumbs">
-                <ul class="escr-breadcrumbs">
-                    <li class="escr-first-crumb">
-                        <span>{{ pageTitle }}</span>
-                    </li>
-                </ul>
+                <EscrBreadcrumbs :items="crumbs" />
             </slot>
             <EscrThemeSwitch />
             <VMenu
@@ -286,6 +283,7 @@
 <script>
 import { Menu as VMenu, VTooltip } from "floating-vue";
 import { ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide";
+import EscrBreadcrumbs from "../Breadcrumbs/Breadcrumbs.vue";
 import EscrLogo from "../Icons/EscrLogo/EscrLogo.vue";
 import {
     ModelsIcon,
@@ -317,6 +315,7 @@ export default {
     name: "EscrGlobalNavigation",
     components: {
         ChevronDownIcon,
+        EscrBreadcrumbs,
         EscrLogo,
         EscrThemeSwitch,
         ModelsIcon,
@@ -352,7 +351,7 @@ export default {
     },
     data() {
         return {
-            pageTitle: "",
+            crumbs: [],
             openGroups: { training: false, tasks: false },
         };
     },
@@ -368,6 +367,10 @@ export default {
         /** True when the navigation is narrowed to its icons. */
         collapsed() {
             return navState.collapsed;
+        },
+        /** Signed out, the navigation stays narrowed: there is nothing in it. */
+        collapseLocked() {
+            return navState.locked;
         },
         /** The menu's groups of pages; Training only for those who may train. */
         visibleGroups() {
@@ -418,7 +421,7 @@ export default {
         },
     },
     mounted() {
-        this.pageTitle = this.getPageTitle();
+        this.crumbs = this.getCrumbs();
         // open a group on its own pages, otherwise as the user left it
         Object.keys(this.openGroups).forEach((key) => {
             this.openGroups[key] = localStorage.getItem(groupOpenKey(key)) === "true";
@@ -469,6 +472,22 @@ export default {
                 triggers: ["hover"],
                 disabled: !this.collapsed,
             };
+        },
+        /**
+         * A Django page's breadcrumbs ({% breadcrumbs %} in escr_ui.py), or
+         * its title alone.
+         */
+        getCrumbs() {
+            const data = document.getElementById("escr-breadcrumbs");
+            if (data) {
+                try {
+                    const items = JSON.parse(data.textContent);
+                    if (Array.isArray(items) && items.length) return items;
+                } catch (error) {
+                    // malformed: the title, as on any other page
+                }
+            }
+            return [{ title: this.getPageTitle() }];
         },
         getPageTitle() {
             const title = document.title.replace(/^\s*eScriptorium\s*-\s*/, "").trim();

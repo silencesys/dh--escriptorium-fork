@@ -4,15 +4,18 @@ My Tasks and a task's page (escr_custom.tasks). Run with our settings:
     DJANGO_SETTINGS_MODULE=apps.escr_custom.settings python manage.py test escr_custom
 """
 from datetime import timedelta
+from unittest import mock
 
 from django.template.loader import get_template
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.urls import resolve, reverse
 from django.utils import timezone
+from escr_custom.remote.models import RemoteTrainingJob as Job
+from escr_custom.tasks.views import DAYS, MyTasks, TaskDetail, nice_axis
+from escr_custom.templatetags.escr_ui import breadcrumbs, icon, minutes
+from escr_custom.training import stopping
 
 from core.tests.factory import CoreFactoryTestCase
-from escr_custom.tasks.views import DAYS, MyTasks, TaskDetail, nice_axis
-from escr_custom.templatetags.escr_ui import icon, minutes
 from reporting import views as upstream
 from reporting.models import TaskReport
 
@@ -35,6 +38,12 @@ class UpstreamSeamsTestCase(SimpleTestCase):
 
 
 class HelpersTestCase(SimpleTestCase):
+
+    def test_breadcrumbs(self):
+        self.assertEqual(
+            breadcrumbs('Teams', '/profile/teams/', 'A & B'),
+            '<script id="escr-breadcrumbs" type="application/json">'
+            '[{"title": "Teams", "href": "/profile/teams/"}, {"title": "A \\u0026 B"}]</script>')
 
     def test_nice_axis(self):
         self.assertEqual(nice_axis(0), (2, 1))
@@ -137,8 +146,68 @@ class TaskDetailTestCase(CoreFactoryTestCase):
         self.assertTemplateUsed(response, TaskDetail.template_name)
         self.assertEqual(response.context['ran'], timedelta(minutes=3))
         self.assertContains(response, 'All good')
+        self.assertContains(response, '<script id="escr-breadcrumbs" type="application/json">'
+                                      '[{"title": "My Tasks", "href": "/quotas/"}, {"title": "Train"}]</script>',
+                            html=False)
 
     def test_someone_elses_task(self):
         report = TaskReport.objects.create(user=self.factory.make_user(), label='Theirs')
         response = self.client.get(reverse('report-detail', kwargs={'pk': report.pk}))
         self.assertEqual(response.status_code, 404)
+
+
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+class StopTrainingTestCase(CoreFactoryTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.user = self.factory.make_user()
+        self.client.force_login(self.user)
+
+    def training(self, state=TaskReport.WORKFLOW_STATE_STARTED, **kwargs):
+        attrs = dict(user=self.user, label='Train', task_id='task-s', workflow_state=state,
+                     method='core.tasks.train_from_collection')
+        attrs.update(kwargs)
+        return TaskReport.objects.create(**attrs)
+
+    def stop(self, report):
+        return self.client.post(reverse('training-stop', kwargs={'pk': report.pk}))
+
+    def test_a_running_training_ends_after_its_epoch(self):
+        report = self.training()
+        page = self.client.get(reverse('report-detail', kwargs={'pk': report.pk}))
+        self.assertContains(page, 'Stop training')
+        self.assertRedirects(self.stop(report), reverse('report-detail', kwargs={'pk': report.pk}),
+                             fetch_redirect_response=False)
+        self.assertTrue(stopping.requested('task-s'))
+        report.refresh_from_db()
+        self.assertIn('Stop asked by user', report.messages)
+        page = self.client.get(reverse('report-detail', kwargs={'pk': report.pk}))
+        self.assertContains(page, 'Stopping after this epoch')
+
+    def test_a_queued_training_is_canceled(self):
+        report = self.training(TaskReport.WORKFLOW_STATE_QUEUED)
+        with mock.patch('reporting.models.app.control.revoke') as revoke:
+            self.stop(report)
+        revoke.assert_called_once_with('task-s', terminate=True)
+        report.refresh_from_db()
+        self.assertEqual(report.workflow_state, TaskReport.WORKFLOW_STATE_CANCELED)
+        self.assertFalse(stopping.requested('task-s'))
+
+    def test_on_runpod_while_its_gpu_starts_it_is_canceled(self):
+        report = self.training()
+        job = Job.objects.create(user=self.user, task_id='task-s', status=Job.STARTING)
+        self.stop(report)
+        job.refresh_from_db()
+        self.assertEqual(job.status, Job.CANCELED)
+        self.assertFalse(stopping.requested('task-s'))
+
+    def test_only_ones_own_running_trainings(self):
+        theirs = self.training(user=self.factory.make_user())
+        other_task = self.training(method='core.tasks.segment')
+        ended = self.training(TaskReport.WORKFLOW_STATE_DONE)
+        for report in (theirs, other_task, ended):
+            self.assertEqual(self.stop(report).status_code, 404)
+        page = self.client.get(reverse('report-detail', kwargs={'pk': ended.pk}))
+        self.assertNotContains(page, 'Stop training')
+        self.assertFalse(stopping.requested('task-s'))

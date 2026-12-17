@@ -29,7 +29,7 @@ from escr_custom.remote.session import (
     Session,
     pod_body,
 )
-from escr_custom.training import hooks
+from escr_custom.training import hooks, stopping
 
 from core import tasks
 from core.models import OcrModel, VirtualCollection
@@ -519,6 +519,16 @@ class RunnerApiTestCase(RemoteTestCase):
         r = self.runner(self.job, self.token, 'post', 'run/1/epoch/',
                         data={'epoch': 1, 'metrics': {'a': 'x'}}, content_type='application/json')
         self.assertEqual(r.status_code, 400)
+
+    @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+    def test_a_stop_asked_ends_the_fit_on_the_pod(self):
+        Job.objects.filter(pk=self.job.pk).update(task_id='task-r')
+        post = lambda epoch: self.runner(  # noqa: E731
+            self.job, self.token, 'post', 'run/1/epoch/', data={'epoch': epoch, 'metrics': {}},
+            content_type='application/json').json()
+        self.assertEqual(post(1), {'stop': False, 'finish': False})
+        stopping.request('task-r')
+        self.assertEqual(post(2), {'stop': False, 'finish': True})
 
     def test_another_run_is_refused(self):
         self.assertEqual(self.runner(self.job, self.token, 'post', 'run/2/heartbeat/').status_code, 409)

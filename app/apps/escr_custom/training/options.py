@@ -15,6 +15,8 @@ KRAKEN_TRAINING_BATCH_SIZE_MAX.
 from django.conf import settings
 from rest_framework import serializers
 
+from .validation import DEFAULT_RULE, SPREADS
+
 RECOGNITION = 'recognition'
 SEGMENTATION = 'segmentation'
 
@@ -95,6 +97,11 @@ class TrainingOptionsSerializer(serializers.Serializer):
     # data
     augment = serializers.BooleanField(required=False)
     normalization = serializers.ChoiceField(required=False, choices=NORMALIZATIONS)
+    # validation: whole images held out (validation.py), or upstream's random
+    # lines (recognition only)
+    validation = serializers.ChoiceField(required=False, choices=['pages', 'lines'])
+    validation_pages = serializers.IntegerField(required=False, min_value=1, max_value=10_000)
+    validation_spread = serializers.ChoiceField(required=False, choices=SPREADS)
     # recognition only
     batch_size = serializers.IntegerField(required=False, min_value=1)
     freeze_backbone = serializers.IntegerField(required=False, min_value=0, max_value=1_000_000)
@@ -134,6 +141,9 @@ class TrainingOptionsSerializer(serializers.Serializer):
                 if field in data:
                     raise serializers.ValidationError(
                         {field: 'Only for recognition training.'})
+            if data.get('validation') == 'lines':
+                raise serializers.ValidationError(
+                    {'validation': 'Segmentation always validates on whole images.'})
         limit = max_batch_size()
         if data.get('batch_size', 0) > limit:
             raise serializers.ValidationError(
@@ -169,6 +179,7 @@ class TrainingOptionsSerializer(serializers.Serializer):
         if errors:
             raise serializers.ValidationError({'extra': errors})
         return cleaned
+
 
 def max_batch_size():
     """The largest batch a training may ask for (server setting)."""
@@ -230,11 +241,13 @@ def kraken_defaults(job, architecture=None):
 
     return plain(train_config_class()), plain(data_config_class())
 
+
 def split(options):
     """
     Split validated options into what goes to kraken's training config, its
-    data config and the trainer, the architecture to train from scratch, and
-    the extra settings (applied to whichever config has them).
+    data config and the trainer, the architecture to train from scratch, the
+    extra settings (applied to whichever config has them), and the
+    validation rule (None: upstream's random lines).
     """
     options = dict(options or {})
     extra = options.pop('extra', None) or {}
@@ -252,4 +265,8 @@ def split(options):
         'trainer': trainer,
         'architecture': ARCHITECTURES.get(options.get('architecture')),
         'batch_size': options.get('batch_size'),
+        'validation': None if options.get('validation') == 'lines' else {
+            'pages': options.get('validation_pages', DEFAULT_RULE['pages']),
+            'spread': options.get('validation_spread', DEFAULT_RULE['spread']),
+        },
     }

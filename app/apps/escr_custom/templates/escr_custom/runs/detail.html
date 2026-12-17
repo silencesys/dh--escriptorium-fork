@@ -9,7 +9,7 @@ Styles: front/custom/tasks.css and training.css.
 
 {% block body %}
 <div class="escr-tasks escr-task escr-run">
-    <a class="escr-task-back" href="{% url 'training-runs' %}">{% icon "arrow-left" 14 %}{% trans "Training runs" %}</a>
+    {% trans "Training runs" as list_title %}{% url 'training-runs' as list_url %}{% breadcrumbs list_title list_url training.name %}
     <header class="escr-page-head">
         <h1>{{ training.name }}{% if siblings %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h1>
         <p class="escr-page-sub escr-task-state">

@@ -16,10 +16,16 @@ up in core.tasks at run time are wrapped:
   OWN_BATCH_SIZE), with or without options;
 - KrakenTrainer: gets the epoch limits and the backbone freezing, and (for
   every training, with options or not) our recorder of each epoch's figures
-  (escr_custom/runs).
+  (escr_custom/runs) and the check for a stop asked from its task page
+  (stopping.py);
+- train_ / segtrain_ and the dataset builders they call with upstream's
+  training and validation slices (make_recognition_segmentation,
+  make_segmentation_training_data): every training, with options or not,
+  validates on whole images held out by a rule (validation.py) instead,
+  unless its options ask for upstream's random lines.
 
-Apart from that batch size, the wrapped names behave exactly like the
-originals when no options are set.
+Apart from that batch size and those images, the wrapped names behave
+exactly like the originals when no options are set.
 
 A training sent to RunPod carries `remote_training` too ({'job': pk}): for
 it, the training classes also hand back stand-ins for kraken's data module and
@@ -33,7 +39,9 @@ import logging
 
 from celery.signals import task_postrun, task_prerun
 from django.conf import settings
+from django.utils.translation import gettext as _
 
+from . import stopping, validation
 from .options import RECOGNITION, SEGMENTATION, split
 
 logger = logging.getLogger(__name__)
@@ -51,6 +59,10 @@ SEAMS = (
     'segmentation_training_classes',
     'recognition_batch_size',
     'KrakenTrainer',
+    'train_',
+    'segtrain_',
+    'make_recognition_segmentation',
+    'make_segmentation_training_data',
 )
 
 # Architectures whose kraken defaults are tuned to a batch size of their own:
@@ -63,9 +75,10 @@ OWN_BATCH_SIZE = {
     'PPOCRv6Model': 'KRAKEN_TRAINING_BATCH_SIZE_PPOCR',
 }
 
-# the running training's options and remote session (a worker process runs
-# one task at a time)
-_current = {'options': None, 'architecture': None, 'remote': None, 'task_id': None, 'kind': None}
+# the running training's options, remote session, validation rule and images
+# held out (a worker process runs one task at a time)
+_current = {'options': None, 'architecture': None, 'remote': None, 'task_id': None, 'kind': None,
+            'validation': None, 'held_out': None}
 _installed = {'ok': False}
 
 
@@ -80,6 +93,17 @@ def current():
 
 def remote_session():
     return _current['remote']
+
+
+def validated_on():
+    """How the training about to start validates, in words: its held-out
+    images, or upstream's random lines; None when upstream chose."""
+    held_out = _current['held_out']
+    if held_out and held_out['split'] and not callable(held_out['split']):
+        return held_out['split'][2]
+    if _current['kind'] == RECOGNITION and _current['options'] and _current['validation'] is None:
+        return _('random lines')
+    return None
 
 
 # ---- the wrapped names ---------------------------------------------------
@@ -167,15 +191,80 @@ def _wrap_trainer(original):
         remote = remote_session()
         from escr_custom.runs import recorder
         recorder.begin(kwargs, _current['kind'], _current['task_id'], _current['architecture'],
-                       options, remote.job_pk if remote else None)
+                       options, remote.job_pk if remote else None, validated_on())
         if remote:
             if args:
                 raise RuntimeError('Upstream passes the trainer positional arguments: update '
                                    'escr_custom/remote before training remotely.')
             return remote.trainer(**kwargs)
+        if _current['task_id']:
+            # on RunPod the pod is told instead (remote/views.py)
+            kwargs['callbacks'] = [*(kwargs.get('callbacks') or []), stopping.callback(_current['task_id'])]
         return original(*args, **kwargs)
     trainer.__wrapped__ = original
     return trainer
+
+
+def _wrap_ground_truth(original, make_split):
+    """train_ / segtrain_: their queryset (first argument), for the dataset
+    builders to split by images."""
+    def run(*args, **kwargs):
+        rule = _current['validation']
+        if rule:
+            qs = kwargs['qs'] if 'qs' in kwargs else args[0]
+            _current['held_out'] = {'split': lambda: make_split(qs, rule), 'next': None}
+        try:
+            return original(*args, **kwargs)
+        finally:
+            _current['held_out'] = None
+    run.__wrapped__ = original
+    return run
+
+
+def _wrap_dataset(original, is_training_slice, unit):
+    """
+    A dataset builder upstream calls with its training slice, then with its
+    validation slice (once per model segtrain_ fits): builds our training
+    images instead, then our validation images.
+    """
+    def build(data):
+        held_out = _current['held_out']
+        if held_out is None:
+            return original(data)
+        if held_out['next'] == 'validation':
+            held_out['next'] = 'training'
+            return original(held_out['split'][1])
+        if callable(held_out['split']):
+            held_out['split'] = held_out['split']()
+            if held_out['split']:
+                training, validating, _description = held_out['split']
+                logger.info('Validating on %s held-out %s, training on %s',
+                            len(validating), unit, len(training))
+        split = held_out['split']
+        if split and is_training_slice(data, split):
+            held_out['next'] = 'validation'
+            return original(split[0])
+        if split:
+            logger.error('Upstream\'s training slice is not what we expected (the lines changed '
+                         'meanwhile, or upstream splits differently now): validating on its own '
+                         'choice. If it persists, update escr_custom/training/hooks.py.')
+        else:
+            logger.info('Too few images to hold one out: validating on upstream\'s own choice.')
+        _current['held_out'] = None
+        return original(data)
+    build.__wrapped__ = original
+    return build
+
+
+def _is_training_lines(lines, split):
+    # upstream's training slice: all its lines but the first tenth
+    total = len(split[0]) + len(split[1])
+    return len(lines) == total - int(total / 10)
+
+
+def _is_training_parts(parts, split):
+    # upstream's training slice: its queryset from `partition` on
+    return getattr(getattr(parts, 'query', None), 'low_mark', 0) > 0
 
 
 # ---- the task's options --------------------------------------------------
@@ -191,9 +280,11 @@ def _start(sender=None, task=None, kwargs=None, task_id=None, **_):
         return
     kwargs = kwargs or {}
     options = kwargs.get(OPTIONS_KWARG)
+    _current['validation'] = validation.DEFAULT_RULE
     if options:
         _current['options'] = {**split(options), 'job': TRAINING_TASKS[name]}
         _current['architecture'] = None
+        _current['validation'] = _current['options']['validation']
     remote = kwargs.get(REMOTE_KWARG)
     if remote:
         from escr_custom.remote.session import Session
@@ -212,6 +303,7 @@ def _end(sender=None, task=None, state=None, retval=None, **_):
         return
     _current['options'] = None
     _current['architecture'] = None
+    _current['validation'] = _current['held_out'] = None
     task_id, _current['task_id'], _current['kind'] = _current['task_id'], None, None
     session, _current['remote'] = _current['remote'], None
     from escr_custom.runs import recorder
@@ -239,4 +331,10 @@ def install():
     tasks.segmentation_training_classes = _wrap_classes(tasks.segmentation_training_classes, SEGMENTATION)
     tasks.recognition_batch_size = _wrap_batch_size(tasks.recognition_batch_size)
     tasks.KrakenTrainer = _wrap_trainer(tasks.KrakenTrainer)
+    tasks.train_ = _wrap_ground_truth(tasks.train_, validation.recognition_split)
+    tasks.segtrain_ = _wrap_ground_truth(tasks.segtrain_, validation.segmentation_split)
+    tasks.make_recognition_segmentation = _wrap_dataset(
+        tasks.make_recognition_segmentation, _is_training_lines, 'lines')
+    tasks.make_segmentation_training_data = _wrap_dataset(
+        tasks.make_segmentation_training_data, _is_training_parts, 'images')
     _installed['ok'] = True

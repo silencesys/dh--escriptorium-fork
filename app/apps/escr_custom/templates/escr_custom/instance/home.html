@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% load i18n static escr_ui %}
+{% comment %}
+The home page in the new UI (escr_custom.instance.views.Home; the legacy UI
+keeps core/home.html), seen signed out. Styles: front/custom/home.css.
+An instance's own heading, footer, icons, host and contact
+(CUSTOM_HOME, CUSTOM_CONTRIBUTORS) have their place as upstream's.
+{% endcomment %}
+{% block head_title %}{% trans "Homepage" %}{% endblock %}
+{% block bodyclass %}homepage{% endblock %}
+
+{% block body %}
+<div class="escr-home">
+    <section class="escr-home-hero">
+        <div class="escr-home-intro">
+            {% if CUSTOM_HOME %}
+                {% include "additional_heading.html" %}
+            {% else %}
+                <h1>eScriptorium</h1>
+                <p class="escr-home-lead">{% trans "Transcribe, annotate and publish printed and handwritten documents, with machine learning for the heavy lifting." %}</p>
+            {% endif %}
+            <div class="escr-home-actions">
+                {% if not user.is_authenticated %}
+                <a class="btn btn-primary" href="{% url 'login' %}">{% icon "log-in" %}{% trans "Sign in" %}</a>
+                {% endif %}
+                <a class="btn btn-secondary" href="https://escriptorium.readthedocs.io/" target="_blank" rel="noopener">{% icon "book-open" %}{% trans "Tutorial" %}</a>
+            </div>
+        </div>
+        <figure class="escr-home-folio">
+            <img src="{% static 'images/t2.png' %}" width="372" height="353"
+                 alt="{% trans 'A manuscript page, its lines and text regions found automatically' %}">
+        </figure>
+    </section>
+
+    <ul class="escr-home-features">
+        <li>
+            <span class="escr-home-icon">{% icon "scan-text" 20 %}</span>
+            <h2>{% trans "Automatic transcription" %}</h2>
+            <p>{% trans "Apply OCR/HTR to images of printed and handwritten documents using shared open models." %}</p>
+        </li>
+        <li>
+            <span class="escr-home-icon">{% icon "pen-line" 20 %}</span>
+            <h2>{% trans "Manual transcription" %}</h2>
+            <p>{% trans "Make use of an ergonomic user interface leveraging modern browser technology to edit segmentations and transcriptions." %}</p>
+        </li>
+        <li>
+            <span class="escr-home-icon">{% icon "brain-circuit" 20 %}</span>
+            <h2>{% trans "Train models" %}</h2>
+            <p>{% trans "Create new models or finetune existing ones to improve automatic recognition." %}</p>
+        </li>
+        <li>
+            <span class="escr-home-icon">{% icon "arrow-right-left" 20 %}</span>
+            <h2>{% trans "Import and export" %}</h2>
+            <p>{% trans "Import and export models and texts transcriptions in a variety of formats. Access data through a full REST API." %}</p>
+        </li>
+    </ul>
+
+    {% if CUSTOM_CONTRIBUTORS %}
+    <section class="escr-home-host row">
+        {% include "service_hosting.html" %}
+    </section>
+    {% endif %}
+
+    <footer class="escr-home-footer">
+        <div class="escr-home-links">
+            <section>
+                <h2>{% trans "Resources" %}</h2>
+                <ul>
+                    <li><a href="https://escriptorium.readthedocs.io/" target="_blank" rel="noopener">{% trans "Tutorial" %}</a></li>
+                    <li><a href="https://groupes.renater.fr/sympa/subscribe/escriptorium-users" target="_blank" rel="noopener">{% trans "User mailing list" %}</a></li>
+                    <li><a href="https://matrix.to/#/#escripta_escriptorium:gitter.im" target="_blank" rel="noopener">{% trans "Community Chat" %}</a></li>
+                    <li><a href="https://escriptorium.eu/" target="_blank" rel="noopener">{% trans "General Website" %}</a></li>
+                </ul>
+            </section>
+            <section>
+                <h2>{% trans "For Developers" %}</h2>
+                <ul>
+                    <li><a href="https://gitlab.com/scripta/escriptorium" target="_blank" rel="noopener">{% trans "eScriptorium Application" %}</a> <span class="escr-home-muted">{{ VERSION_DATE }}</span></li>
+                    <li><a href="https://kraken.re/" target="_blank" rel="noopener">{{ KRAKEN_VERSION }}</a></li>
+                </ul>
+            </section>
+            <section>
+                {% if CUSTOM_CONTRIBUTORS %}
+                {% include "instance_contact.html" %}
+                {% endif %}
+                <h2>{% trans "Acknowledgements" %}</h2>
+                <ul>
+                    <li><a href="{% url 'contributors' %}">{% trans "Contributors" %}</a></li>
+                    <li><a href="{% url 'credits' %}">{% trans "Credits" %}</a></li>
+                </ul>
+            </section>
+            {% if CUSTOM_HOME %}
+            <div class="escr-home-extra row">{% include "additional_footer.html" %}</div>
+            {% endif %}
+        </div>
+        <div class="escr-home-legal">
+            <p>{% trans "Originally developed by the École Pratique des Hautes Études (EPHE)." %}</p>
+            <p>Ce travail a bénéficié d'une aide de l'État gérée par l'Agence Nationale de la Recherche au titre du Programme d'Investissements d'Avenir portant la référence ANR-21-ESRE-0005.
+            This project was partially funded through the RESILIENCE project, funded from the European Union's Horizon 2020 Framework Programme for Research and Innovation.
+            Partially funded by a grant from The Andrew W. Mellon Foundation.</p>
+        </div>
+    </footer>
+
+    {% if CUSTOM_HOME %}
+    {% include "additional_icons.html" %}
+    {% endif %}
+</div>
+{% endblock %}
