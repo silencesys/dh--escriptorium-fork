@@ -22,7 +22,7 @@
                     :class="{ active: mode === m.value }"
                     :aria-pressed="mode === m.value ? 'true' : 'false'"
                     :disabled="disabled"
-                    @click="mode = m.value"
+                    @click="pickMode(m.value)"
                 >
                     {{ m.label }}
                 </button>
@@ -361,11 +361,20 @@ export default {
             type: Object,
             default: () => ({}),
         },
+        /**
+         * Whether this training runs on a rented GPU rather than the server
+         */
+        onGpu: {
+            type: Boolean,
+            default: false,
+        },
     },
     data() {
         return {
             info: null,
             mode: "default",
+            // "faster" was picked for the user because the server has no GPU
+            autoFaster: false,
             fields: {
                 epochs: "",
                 min_epochs: "",
@@ -501,7 +510,7 @@ export default {
             if (this.mode === "faster" && this.options.freeze_backbone) {
                 text += " Starts by training only the base model's last layer.";
             }
-            if (this.mode !== "faster" && this.info?.device === "cpu") {
+            if (this.mode !== "faster" && this.info?.device === "cpu" && !this.onGpu) {
                 text += " This server trains on its CPU: Faster finishes sooner.";
             }
             return text;
@@ -535,19 +544,30 @@ export default {
         defaults(defaults) {
             this.fields.stopEarly = defaults.quit === "early";
         },
+        onGpu(onGpu) {
+            // the shorter run was only picked for the CPU
+            if (this.autoFaster) this.mode = onGpu ? "default" : "faster";
+        },
     },
     async mounted() {
         try {
             const { data } = await retrieveTrainingInfo();
             this.info = data;
             // without a GPU, the shorter run is the better start
-            if (data.available && data.device === "cpu") this.mode = "faster";
+            if (data.available && data.device === "cpu" && !this.onGpu) {
+                this.mode = "faster";
+                this.autoFaster = true;
+            }
         } catch (error) {
             // our endpoints missing: train the upstream way, without settings
             this.info = null;
         }
     },
     methods: {
+        pickMode(mode) {
+            this.mode = mode;
+            this.autoFaster = false;
+        },
         placeholder(key) {
             const value = this.defaults[key];
             return value === undefined || value === null || value === -1 ? "" : String(value);

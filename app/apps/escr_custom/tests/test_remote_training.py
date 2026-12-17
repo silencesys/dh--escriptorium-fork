@@ -1,0 +1,495 @@
+"""
+Training on RunPod (escr_custom/remote), without RunPod: its API is mocked,
+and the pod's side is played through the runner API with the test client.
+
+    DJANGO_SETTINGS_MODULE=apps.escr_custom.settings python manage.py test escr_custom
+"""
+import hashlib
+import io
+import json
+import os
+import pickle
+import shutil
+import tarfile
+import tempfile
+from datetime import timedelta
+from unittest import mock
+
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+from escr_custom.remote import bundle, reaper
+from escr_custom.remote.models import RemoteTrainingJob as Job
+from escr_custom.remote.runpod import RunPod, RunPodError
+from escr_custom.remote.session import (
+    DataRecipe,
+    ModuleRecipe,
+    RemoteTrainer,
+    RemoteTrainingError,
+    Session,
+    pod_body,
+)
+from escr_custom.training import hooks
+
+from core import tasks
+from core.models import OcrModel, VirtualCollection
+from core.tests.factory import CoreFactoryTestCase
+from reporting.models import TaskReport
+
+KEY = 'rp-secret-key-for-tests'
+MEDIA = tempfile.mkdtemp(prefix='escr-remote-test-')
+REMOTE = dict(MEDIA_ROOT=MEDIA, RUNPOD_API_KEY=KEY, RUNPOD_IMAGE='ghcr.io/o/r:sha-1',
+              REMOTE_TRAINING=True, REMOTE_TRAINING_SERVER_URL='https://escr.example.org',
+              DISABLE_QUOTAS=True)
+
+
+class DataConfig:
+    """Stands in for a kraken data config (picklable: module level)."""
+
+    def __init__(self, **kwargs):
+        self.training_data = kwargs.get('training_data')
+        self.evaluation_data = kwargs.get('evaluation_data')
+        self.test_data = None
+        self.num_workers = 0
+
+
+class FakeRunPod:
+    def __init__(self):
+        self.created, self.terminated = [], []
+        self.pods = []
+
+    def gpu_id(self):
+        return 'NVIDIA RTX A5000'
+
+    def create_pod(self, body, idempotency_key):
+        self.created.append((body, idempotency_key))
+        return {'id': f'pod{len(self.created)}', 'cost': 0.27}
+
+    def get_pod(self, pod_id):
+        return {'id': pod_id, 'status': 'RUNNING'}
+
+    def terminate_pod(self, pod_id):
+        self.terminated.append(pod_id)
+        return True
+
+    def list_pods(self):
+        return self.pods
+
+
+def write(path, content=b'x'):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(content)
+    return path
+
+
+class BundleTestCase(SimpleTestCase):
+
+    def test_paths_and_images_go_into_the_bundle_and_back(self):
+        from kraken.containers import Segmentation
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        arrow = write(os.path.join(tmp, 'train.arrow'))
+        image = write(os.path.join(tmp, 'page.png'))
+        seg = Segmentation(type='baselines', imagename=image, text_direction='horizontal-lr',
+                           script_detection=False, lines=[])
+        config = DataConfig(training_data=[arrow, {'doc': seg}], evaluation_data=[seg])
+        packer = bundle.Packer()
+        packed = bundle.pack(config, packer)
+        # the original is left alone; each file is packed once
+        self.assertEqual(config.training_data[0], arrow)
+        self.assertEqual(sorted(packer.files.values()), sorted([os.path.realpath(arrow),
+                                                                os.path.realpath(image)]))
+        self.assertTrue(packed.training_data[0].startswith('files/'))
+        self.assertEqual(packed.training_data[1]['doc'].imagename, packed.evaluation_data[0].imagename)
+        local = bundle.unpack(packed, '/data')
+        self.assertTrue(local.training_data[0].startswith('/data/files/'))
+        self.assertTrue(local.evaluation_data[0].imagename.startswith('/data/files/'))
+
+    def test_names_cannot_leave_the_bundle(self):
+        with self.assertRaises(ValueError):
+            bundle.local_path('/data', '../etc/passwd')
+        with self.assertRaises(ValueError):
+            bundle.local_path('/data', '/etc/passwd')
+
+    def test_unknown_data_is_refused(self):
+        with self.assertRaises(TypeError):
+            bundle.pack(DataConfig(training_data=[object()]), bundle.Packer())
+
+
+class FakeSession:
+    kind = 'recognition'
+
+    def stand_ins(self, data_module_class, module_class):
+        return 'data-stand-in', 'module-stand-in'
+
+    def trainer(self, **kwargs):
+        return ('remote-trainer', kwargs)
+
+
+class HooksTestCase(SimpleTestCase):
+
+    def tearDown(self):
+        hooks._current['remote'] = None
+
+    def test_remote_session_gets_stand_ins_and_the_trainer(self):
+        hooks._current['remote'] = FakeSession()
+        *_, data_module, module = tasks.recognition_training_classes(None)
+        self.assertEqual((data_module, module), ('data-stand-in', 'module-stand-in'))
+        self.assertEqual(tasks.KrakenTrainer(max_epochs=3), ('remote-trainer', {'max_epochs': 3}))
+
+    def test_other_job_type_is_left_alone(self):
+        hooks._current['remote'] = FakeSession()
+        original = tasks.segmentation_training_classes.__wrapped__(None)
+        self.assertEqual(tasks.segmentation_training_classes(None), original)
+
+    def test_stand_ins_record_how_upstream_builds(self):
+        session = Session(1, 'recognition')
+        data_cls, module_cls = session.stand_ins(dict, list)
+        self.assertEqual(module_cls.__name__, 'list')
+        recipe = module_cls.load_from_weights('/m.safetensors', {'c': 1})
+        self.assertEqual((recipe.cls, recipe.load, recipe.config), (list, '/m.safetensors', {'c': 1}))
+        self.assertIsNone(module_cls({'c': 2}).load)
+        self.assertEqual(data_cls({'d': 1}).config, {'d': 1})
+        trainer = session.trainer(callbacks=['cb'], accelerator='cpu', devices='auto', max_epochs=4)
+        self.assertEqual(trainer.kwargs, {'max_epochs': 4})
+        self.assertEqual(trainer.callbacks, ['cb'])
+
+
+@override_settings(**REMOTE)
+class PodTestCase(SimpleTestCase):
+
+    def test_pod_ends_itself_and_never_gets_the_key(self):
+        job = Job(pk=7, user_id=1)
+        deadline = timezone.now() + timedelta(hours=2)
+        body = pod_body(job, 'job-token', deadline, 'NVIDIA RTX A5000')
+        self.assertEqual(body['restarts'], {'policy': 'NEVER', 'terminateOnExit': True})
+        self.assertEqual(body['stopAt'], deadline.isoformat())
+        self.assertEqual(body['gpu']['id'], 'NVIDIA RTX A5000')
+        self.assertEqual(body['gpu']['count'], 1)
+        self.assertEqual(body['image'], 'ghcr.io/o/r:sha-1')
+        self.assertTrue(body['name'].startswith('escr-train-7-'))
+        self.assertNotIn(KEY, json.dumps(body))
+
+    def test_client_keeps_the_key_to_itself(self):
+        client = RunPod()
+        self.assertNotIn(KEY, repr(client))
+        response = mock.Mock(status_code=401, text='unauthorized')
+        with mock.patch.object(client._session, 'request', return_value=response):
+            with self.assertRaises(RunPodError) as raised:
+                client.get_pod('x')
+        self.assertNotIn(KEY, str(raised.exception))
+
+    @override_settings(RUNPOD_API_KEY='')
+    def test_client_needs_the_key(self):
+        with self.assertRaises(RunPodError):
+            RunPod()
+
+
+@override_settings(**REMOTE)
+class RemoteTestCase(CoreFactoryTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.user = self.factory.make_user()
+        self.runpod = FakeRunPod()
+        patcher = mock.patch.object(Session, 'client', lambda session: self.runpod)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def runner(self, job, token, method, path, **kwargs):
+        url = f'/api/custom/remote-training/runner/{job.uid}/{path}'
+        return getattr(self.client, method)(url, HTTP_AUTHORIZATION=f'Bearer {token}', **kwargs)
+
+    def checkpoint(self, folder):
+        from lightning.pytorch.callbacks import ModelCheckpoint
+        return ModelCheckpoint(dirpath=folder, filename='checkpoint_epoch={epoch}',
+                               auto_insert_metric_name=False, monitor='val_metric', mode='max',
+                               save_top_k=-1, save_weights_only=True,
+                               save_on_train_epoch_end=False, enable_version_counter=False)
+
+
+class SessionTestCase(RemoteTestCase):
+
+    def test_a_fit_on_the_pod(self):
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        self.addCleanup(session.close, Job.FAILED)
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'), b'lines')
+        model_dir = os.path.join(MEDIA, 'models', 'm1')
+        epochs = []
+
+        class Feedback:
+            def on_train_epoch_end(self, trainer, module):
+                epochs.append((trainer.current_epoch, trainer.logged_metrics.get('val_accuracy')))
+
+        checkpoint = self.checkpoint(model_dir)
+        trainer = RemoteTrainer(session, {'callbacks': [Feedback(), checkpoint],
+                                          'accelerator': 'cpu', 'devices': 'auto',
+                                          'max_epochs': 2})
+        captured = {}
+        token = 'pod-token'
+
+        def pod(seconds):
+            """The pod's side, one step per wait of the server."""
+            job.refresh_from_db()
+            if 'bundle' not in captured:
+                work = self.runner(job, token, 'get', 'run/').json()
+                self.assertEqual(work['run'], 1)
+                tar = self.runner(job, token, 'get', 'run/1/bundle/')
+                data = b''.join(tar.streaming_content)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), work['sha256'])
+                captured['bundle'] = data
+                content = b'weights'
+                name = 'checkpoint_epoch=0.ckpt'
+                r = self.runner(job, token, 'put', f'run/1/files/{name}/?offset=0', data=content,
+                                content_type='application/octet-stream')
+                self.assertEqual(r.json()['size'], len(content))
+                r = self.runner(job, token, 'post', f'run/1/files/{name}/complete/',
+                                data={'size': len(content),
+                                      'sha256': hashlib.sha256(content).hexdigest()},
+                                content_type='application/json')
+                self.assertEqual(r.status_code, 200, r.content)
+                self.runner(job, token, 'post', 'run/1/epoch/',
+                            data={'epoch': 0, 'metrics': {'val_accuracy': 0.9}, 'files': [name]},
+                            content_type='application/json')
+                self.runner(job, token, 'post', 'run/1/done/',
+                            data={'best': name, 'score': 0.9}, content_type='application/json')
+
+        with mock.patch('escr_custom.remote.models.secrets.token_urlsafe', return_value=token), \
+                mock.patch.object(Session, '_sleep', side_effect=pod):
+            trainer.fit(ModuleRecipe(dict, {'c': 1}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+
+        # upstream's callbacks saw the epoch; the best checkpoint is where upstream looks
+        self.assertEqual(epochs, [(0, 0.9)])
+        self.assertEqual(checkpoint.best_model_score, 0.9)
+        self.assertTrue(os.path.isfile(checkpoint.best_model_path))
+        self.assertEqual(os.path.realpath(os.path.dirname(checkpoint.best_model_path)),
+                         os.path.realpath(model_dir))
+        # the bundle: the settings and the dataset
+        with tarfile.open(fileobj=io.BytesIO(captured['bundle'])) as tar:
+            spec = pickle.loads(tar.extractfile(bundle.SPEC_NAME).read())
+            self.assertEqual(spec['trainer'], {'max_epochs': 2})
+            self.assertEqual(spec['checkpoint']['filename'], 'checkpoint_epoch={epoch}')
+            self.assertFalse(spec['checkpoint']['enable_version_counter'])
+            name = spec['data']['config'].training_data[0]
+            self.assertEqual(tar.extractfile(name).read(), b'lines')
+        # one pod, the very image, terminated at the end; the token revoked
+        body, _key = self.runpod.created[0]
+        self.assertEqual(body['image'], 'ghcr.io/o/r:sha-1')
+        session.close(Job.DONE)  # as hooks._end does when the task succeeds
+        job.refresh_from_db()
+        self.assertEqual(self.runpod.terminated, ['pod1'])
+        self.assertEqual((job.status, job.token_hash), (Job.DONE, ''))
+        self.assertIsNotNone(job.pod_released_at)
+        self.assertEqual(self.runner(job, token, 'get', 'run/').status_code, 403)
+        self.assertFalse(os.path.exists(job.work_dir))
+
+    def test_a_failure_on_the_pod_fails_the_training_and_ends_the_pod(self):
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, 'm2'))]})
+
+        def pod(seconds):
+            Job.objects.filter(pk=job.pk).update(run_state=Job.RUN_FAILED,
+                                                 result={'error': 'CUDA out of memory'})
+
+        with mock.patch.object(Session, '_sleep', side_effect=pod):
+            with self.assertRaisesRegex(RemoteTrainingError, 'CUDA out of memory'):
+                trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        job.refresh_from_db()
+        self.assertEqual(job.status, Job.FAILED)
+        self.assertEqual(self.runpod.terminated, ['pod1'])
+
+    def test_a_cancel_ends_the_pod(self):
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, 'm3'))]})
+
+        def sigterm(seconds):
+            session._on_sigterm(15, None)
+            session._check_signal()
+
+        from escr_custom.remote.session import RemoteTrainingCanceled
+        with mock.patch.object(Session, '_sleep', side_effect=sigterm):
+            with self.assertRaises(RemoteTrainingCanceled):
+                trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        job.refresh_from_db()
+        self.assertEqual(job.status, Job.CANCELED)
+        self.assertEqual(self.runpod.terminated, ['pod1'])
+
+    def test_a_pod_that_never_starts_fails_the_training(self):
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, 'm4'))]})
+
+        def later(seconds):
+            Job.objects.filter(pk=job.pk).update(pod_requested_at=timezone.now() - timedelta(hours=1))
+
+        with mock.patch.object(Session, '_sleep', side_effect=later):
+            with self.assertRaisesRegex(RemoteTrainingError, 'did not start'):
+                trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        self.assertEqual(self.runpod.terminated, ['pod1'])
+
+    @override_settings(RUNPOD_API_KEY='')
+    def test_without_the_key_nothing_starts(self):
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        trainer = RemoteTrainer(session, {'callbacks': []})
+        with self.assertRaisesRegex(RemoteTrainingError, 'RUNPOD_API_KEY'):
+            trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig()))
+        self.assertEqual(self.runpod.created, [])
+
+
+class RunnerApiTestCase(RemoteTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.job = Job.objects.create(user=self.user, status=Job.RUNNING, run=1,
+                                      run_state=Job.RUN_RUNNING, run_dir='models/x')
+        self.token = self.job.new_token()
+        self.job.save()
+
+    def test_only_the_jobs_token_opens_it(self):
+        self.assertEqual(self.runner(self.job, 'wrong', 'get', 'run/').status_code, 403)
+        self.assertEqual(self.client.get(f'/api/custom/remote-training/runner/{self.job.uid}/run/')
+                         .status_code, 403)
+        other = Job.objects.create(user=self.user)
+        other_token = other.new_token()
+        other.save()
+        self.assertEqual(self.runner(self.job, other_token, 'get', 'run/').status_code, 403)
+        self.assertEqual(self.runner(self.job, self.token, 'get', 'run/').status_code, 200)
+
+    def test_an_ended_training_tells_the_pod_to_stop(self):
+        Job.objects.filter(pk=self.job.pk).update(status=Job.CANCELED)
+        self.assertEqual(self.runner(self.job, self.token, 'get', 'run/').json(), {'stop': True})
+        self.assertEqual(self.runner(self.job, self.token, 'post', 'run/1/heartbeat/').status_code, 410)
+
+    def test_checkpoints_only(self):
+        r = self.runner(self.job, self.token, 'put', 'run/1/files/evil.py/?offset=0', data=b'x',
+                        content_type='application/octet-stream')
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(os.path.exists(os.path.join(MEDIA, 'models', 'x', 'evil.py.part')))
+
+    def test_chunks_resume_and_damage_is_refused(self):
+        name = 'checkpoint_epoch=1.ckpt'
+        url = f'run/1/files/{name}/'
+        put = lambda offset, data: self.runner(  # noqa: E731
+            self.job, self.token, 'put', f'{url}?offset={offset}', data=data,
+            content_type='application/octet-stream')
+        self.assertEqual(put(0, b'abc').json()['size'], 3)
+        self.assertEqual(put(0, b'abc').json()['size'], 3)  # sent again: ignored
+        r = put(5, b'zz')
+        self.assertEqual((r.status_code, r.json()['size']), (409, 3))
+        self.assertEqual(put(3, b'def').json()['size'], 6)
+        r = self.runner(self.job, self.token, 'post', url + 'complete/',
+                        data={'size': 6, 'sha256': 'bad'}, content_type='application/json')
+        self.assertEqual(r.status_code, 409)
+        self.assertNotIn(name, Job.objects.get(pk=self.job.pk).files)
+
+    def test_epoch_needs_its_files_and_plain_metrics(self):
+        r = self.runner(self.job, self.token, 'post', 'run/1/epoch/',
+                        data={'epoch': 1, 'metrics': {}, 'files': ['checkpoint_epoch=1.ckpt']},
+                        content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+        r = self.runner(self.job, self.token, 'post', 'run/1/epoch/',
+                        data={'epoch': 1, 'metrics': {'a': 'x'}}, content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_another_run_is_refused(self):
+        self.assertEqual(self.runner(self.job, self.token, 'post', 'run/2/heartbeat/').status_code, 409)
+
+
+class ReaperTestCase(RemoteTestCase):
+
+    def test_orphan_pods_are_terminated(self):
+        now = timezone.now()
+        running = Job.objects.create(user=self.user, status=Job.RUNNING, pod_id='mine',
+                                     worker_seen_at=now)
+        old = (now - timedelta(hours=1)).isoformat()
+        self.runpod.pods = [
+            {'id': 'mine', 'name': 'escr-train-1-a', 'createdAt': old},
+            {'id': 'orphan', 'name': 'escr-train-2-b', 'createdAt': old},
+            {'id': 'young', 'name': 'escr-train-3-c', 'createdAt': now.isoformat()},
+            {'id': 'theirs', 'name': 'someone-elses-pod', 'createdAt': old},
+        ]
+        reaper.reap(client=self.runpod, now=now)
+        self.assertEqual(self.runpod.terminated, ['orphan'])
+        running.refresh_from_db()
+        self.assertEqual(running.status, Job.RUNNING)
+
+    def test_a_training_whose_worker_died_fails(self):
+        model = OcrModel.objects.create(name='m', owner=self.user, job=OcrModel.MODEL_JOB_RECOGNIZE,
+                                        file_size=0, training=True)
+        now = timezone.now()
+        job = Job.objects.create(user=self.user, model=model, status=Job.RUNNING, pod_id='p1',
+                                 worker_seen_at=now - timedelta(hours=1), token_hash='x')
+        reaper.reap(client=self.runpod, now=now)
+        job.refresh_from_db()
+        model.refresh_from_db()
+        self.assertEqual((job.status, job.token_hash), (Job.FAILED, ''))
+        self.assertFalse(model.training)
+        self.assertIn('p1', self.runpod.terminated)
+
+    def test_a_queued_training_canceled_before_it_started(self):
+        job = Job.objects.create(user=self.user, task_id='t1')
+        TaskReport.objects.create(user=self.user, task_id='t1', label='x', method='m',
+                                  workflow_state=TaskReport.WORKFLOW_STATE_CANCELED)
+        reaper.reap(client=self.runpod)
+        job.refresh_from_db()
+        self.assertEqual(job.status, Job.CANCELED)
+
+    def test_ended_trainings_pods_are_terminated_again(self):
+        Job.objects.create(user=self.user, status=Job.FAILED, pod_id='p9')
+        reaper.reap(client=self.runpod)
+        self.assertIn('p9', self.runpod.terminated)
+        self.assertIsNotNone(Job.objects.get(pod_id='p9').pod_released_at)
+
+
+@override_settings(**REMOTE)
+class ApiTestCase(CoreFactoryTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.user = self.factory.make_user()
+        self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        self.collection = VirtualCollection.objects.create(owner=self.user, name='c')
+        self.url = reverse('custom-collection-train-recognizer', args=[self.collection.pk])
+
+    def post(self, **data):
+        return self.client.post(self.url, {'model_name': 'm', **data}, content_type='application/json')
+
+    def test_info_offers_runpod(self):
+        remote = self.client.get(reverse('custom-training-info')).json()['remote']
+        self.assertEqual((remote['available'], remote['gpu'], remote['active']), (True, 'RTX A5000', 0))
+        self.assertNotIn(KEY, json.dumps(remote))
+
+    @override_settings(REMOTE_TRAINING=False)
+    def test_not_offered(self):
+        self.assertFalse(self.client.get(reverse('custom-training-info')).json()['remote']['available'])
+        self.assertEqual(self.post(target='runpod').status_code, 400)
+
+    def test_runpod_training_is_queued_for_the_remote_worker(self):
+        with mock.patch.object(tasks.train_from_collection, 'apply_async',
+                               return_value=mock.Mock(id='task-9')) as apply_async:
+            response = self.post(target='runpod', options={'epochs': 5})
+        self.assertEqual(response.status_code, 200, response.content)
+        job = Job.objects.get(user=self.user)
+        self.assertEqual((job.status, job.task_id), (Job.QUEUED, 'task-9'))
+        self.assertEqual(apply_async.call_args.kwargs['queue'], 'remote-gpu')
+        kwargs = apply_async.call_args.kwargs['kwargs']
+        self.assertEqual(kwargs[hooks.REMOTE_KWARG], {'job': job.pk})
+        self.assertEqual(kwargs[hooks.OPTIONS_KWARG], {'epochs': 5})
+        self.assertNotIn('target', kwargs)
+
+    def test_one_at_a_time_per_user(self):
+        Job.objects.create(user=self.user, status=Job.RUNNING)
+        self.assertEqual(self.post(target='runpod').status_code, 429)
+
+    def test_unknown_target(self):
+        self.assertEqual(self.post(target='colab').status_code, 400)

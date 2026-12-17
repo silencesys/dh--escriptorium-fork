@@ -18,6 +18,29 @@
                 :on-change-selection="onChangeModelType"
             />
         </div>
+        <!-- where it trains: only on servers set up for RunPod -->
+        <div
+            v-if="remote"
+            class="escr-form-field escr-train-target"
+            role="group"
+            aria-label="Run on"
+        >
+            <span
+                class="escr-field-label"
+                aria-hidden="true"
+            >
+                Run on
+            </span>
+            <EscrSegmentedButtonGroup
+                name="train-target-toggle"
+                :disabled="isSubmitting"
+                :options="targetOptions"
+                :on-change-selection="onChangeTarget"
+            />
+            <p class="escr-train-hint">
+                {{ targetHint }}
+            </p>
+        </div>
         <EscrTextField
             class="escr-model-name"
             label="Name"
@@ -71,6 +94,7 @@
             v-model="options"
             :model-type="modelType"
             :has-base-model="!!form.model"
+            :on-gpu="target === 'runpod'"
             :disabled="isSubmitting"
             :errors="optionErrors"
         />
@@ -91,6 +115,7 @@
                 :disabled="
                     !isValid ||
                         isSubmitting ||
+                        !!blocker ||
                         !currentCollection.id ||
                         !currentCollection.items ||
                         currentCollection.items.length === 0
@@ -109,7 +134,10 @@ import EscrButton from "../../components/Button/Button.vue";
 import EscrSegmentedButtonGroup from "../../components/SegmentedButtonGroup/SegmentedButtonGroup.vue";
 import EscrTextField from "../../components/TextField/TextField.vue";
 import EscrTrainingSettings from "../TrainingSettings/TrainingSettings.vue";
-import { trainCollectionWithOptions } from "../../../src/api/customTraining";
+import {
+    retrieveTrainingInfo,
+    trainCollectionWithOptions,
+} from "../../../src/api/customTraining";
 import "./TrainForm.css";
 
 export default {
@@ -128,6 +156,9 @@ export default {
             // training settings; empty trains with kraken's defaults
             options: {},
             optionErrors: {},
+            // "server", or "runpod" for a rented GPU (when the server offers it)
+            target: "server",
+            remote: null,
             form: {
                 model_name: "",
                 model: null,
@@ -190,6 +221,9 @@ export default {
          * What still stands in the way of training, if anything
          */
         blocker() {
+            if (this.target === "runpod" && this.remoteBusy) {
+                return "You already have a training on RunPod: wait for it to end.";
+            }
             const items = this.currentCollection.items || [];
             if (items.length === 0) {
                 return this.dirty
@@ -213,6 +247,31 @@ export default {
                 ? `Trains on the saved version of ${name}.`
                 : `Trains on ${images} from ${name}.`;
         },
+        remoteBusy() {
+            return !!this.remote && this.remote.active >= this.remote.per_user;
+        },
+        targetOptions() {
+            return [
+                {
+                    label: "This server",
+                    value: "server",
+                    selected: this.target === "server",
+                },
+                {
+                    label: `RunPod · ${this.remote.gpu}`,
+                    value: "runpod",
+                    selected: this.target === "runpod",
+                },
+            ];
+        },
+        targetHint() {
+            if (this.target !== "runpod") {
+                return "Trains on this server, in turn with other trainings.";
+            }
+            const { gpu, max_hours: hours } = this.remote;
+            return `A rented ${gpu} starts for this training (a few minutes) ` +
+                `and is removed as soon as it ends; at most ${hours} hours.`;
+        },
         modelTypeOptions() {
             return [
                 {
@@ -228,9 +287,18 @@ export default {
             ];
         },
     },
-    mounted() {
+    async mounted() {
         this.fetchRecognizeModels();
         this.fetchSegmentModels();
+        try {
+            const { data } = await retrieveTrainingInfo();
+            this.remote = data.remote && data.remote.available ? data.remote : null;
+            // the GPU by default, unless the user's RunPod trainings are all taken
+            if (this.remote && !this.remoteBusy) this.target = "runpod";
+        } catch (error) {
+            // our endpoints missing: this server only
+            this.remote = null;
+        }
     },
     methods: {
         ...mapActions("user", ["fetchRecognizeModels", "fetchSegmentModels"]),
@@ -263,7 +331,15 @@ export default {
                 }
 
                 this.optionErrors = {};
-                if (Object.keys(this.options).length) {
+                if (this.target === "runpod") {
+                    // our endpoint: upstream's training, fitted on a rented GPU
+                    await trainCollectionWithOptions(
+                        this.currentCollection.id,
+                        this.modelType,
+                        { ...payload, options: this.options, target: "runpod" },
+                    );
+                    this.remote.active += 1;
+                } else if (Object.keys(this.options).length) {
                     // our endpoint: upstream's training, with the settings
                     await trainCollectionWithOptions(
                         this.currentCollection.id,
@@ -279,11 +355,19 @@ export default {
 
                 this.$store.dispatch("alerts/add", {
                     color: "success",
-                    message: "Training job successfully queued!",
+                    message: this.target === "runpod"
+                        ? "Training queued: its GPU starts shortly."
+                        : "Training job successfully queued!",
                 });
             } catch (error) {
                 const optionErrors = error?.response?.data?.options;
-                if (optionErrors) {
+                const targetErrors = error?.response?.data?.target;
+                if (targetErrors) {
+                    this.$store.dispatch("alerts/add", {
+                        color: "alert",
+                        message: [].concat(targetErrors).join(" "),
+                    });
+                } else if (optionErrors) {
                     // shown with the settings
                     this.optionErrors = typeof optionErrors === "object"
                         ? optionErrors
@@ -302,6 +386,12 @@ export default {
             this.modelType = val;
             this.form.model = null;
             this.form.override = false;
+        },
+        /**
+         * Input handler for the target toggle
+         */
+        onChangeTarget(val) {
+            this.target = val;
         },
         /**
          * Input handler for name text field

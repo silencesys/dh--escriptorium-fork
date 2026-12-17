@@ -12,6 +12,7 @@ from .tasks.views import MyTasks, TaskDetail
 urlpatterns = [
     path('api/custom/', include('escr_custom.training.urls')),
     path('api/custom/', include('escr_custom.covers.urls')),
+    path('api/custom/remote-training/', include('escr_custom.remote.urls')),
     path('quotas/', MyTasks.as_view()),
     path('quotas/<int:pk>/', TaskDetail.as_view()),
     *upstream_urlpatterns,

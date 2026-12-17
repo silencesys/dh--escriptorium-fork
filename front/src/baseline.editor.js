@@ -23,6 +23,67 @@ var lastId = 0;
 // (baselines, borders, masks) and around its points (corners, baseline points)
 const HIT_TOLERANCE = 8;
 const HANDLE_TOLERANCE = 10;
+// new UI colours: a line's baseline (and the bar at its start) is indigo
+// with square handles, its mask (polygon) light blue with round ones, only an
+// outline until the line is selected
+const BASELINE_COLOR = "#4338ca";
+const BASELINE_SELECTED_COLOR = "#3730a3";
+const BASELINE_HANDLE_COLOR = "#3730a3";
+const BASELINE_HANDLE_INSIDE = "#a5b4fc";
+const MASK_COLOR = "#93c5fd";
+const MASK_HANDLE_COLOR = "#60a5fa";
+const MASK_HANDLE_INSIDE = "#bfdbfe";
+const MASK_STROKE_ALPHA = 1;
+const MASK_FILL_ALPHA = 0.22;
+// paper hit tests only fills with some alpha: an unselected mask keeps a fill
+// nobody sees, so clicks inside it still reach it
+const MASK_HIT_ALPHA = 0.001;
+
+const withAlpha = (color, alpha) => {
+    const c = new paper.Color(color);
+    c.alpha = alpha;
+    return c;
+};
+
+/*
+ * New UI handles, a drop-in for Path#_drawSelected (paper 0.12, whose own
+ * squares are white inside): the path's outline, then each point as a square
+ * (baselines) or a circle (masks), solid when the point is selected and a
+ * light tint of the same colour inside when not.
+ */
+function handleDrawer(round, inside) {
+    return function (ctx, matrix) {
+        const size = paper.settings.handleSize;
+        const half = size / 2;
+        const coords = new Array(6);
+        const points = this._segments.map((segment) => {
+            segment._transformCoordinates(matrix, coords);
+            return [coords[0], coords[1], segment._selection & 1];
+        });
+        ctx.beginPath();
+        points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        if (this._closed) ctx.closePath();
+        ctx.stroke();
+        const color = ctx.fillStyle;
+        const shape = (x, y, h) => {
+            ctx.beginPath();
+            if (round) ctx.arc(x, y, h, 0, Math.PI * 2);
+            else ctx.rect(x - h, y - h, h * 2, h * 2);
+            ctx.fill();
+        };
+        points.forEach(([x, y, selected]) => {
+            ctx.fillStyle = color;
+            shape(x, y, half);
+            if (!selected && half > 1.5) {
+                ctx.fillStyle = inside;
+                shape(x, y, half - 1.5);
+            }
+        });
+        ctx.fillStyle = color;
+    };
+}
+const drawSquareHandles = handleDrawer(false, BASELINE_HANDLE_INSIDE);
+const drawRoundHandles = handleDrawer(true, MASK_HANDLE_INSIDE);
 // new UI cursors drawn as 16px SVGs (Lucide shapes in a 24 unit box, black
 // with a white outline so they show on any image; `hotspot` in pixels)
 const svgCursor = (shape, hotspot, fallback) => {
@@ -307,7 +368,7 @@ class SegmenterLine {
         this.textDirection = textDirection || "lr";
         this.type = type;
         this.directionHint = null;
-        this.hintColor = this.segmenter.directionHintColors[type || "None"];
+        this.hintColor = this.directionColor();
 
         if (baseline) {
             if (baseline.segments) {
@@ -350,15 +411,18 @@ class SegmenterLine {
 
     refresh() {
         this.tooltipText = this.type;
-        this.hintColor =
-            this.segmenter.directionHintColors[this.type || "None"];
+        this.hintColor = this.directionColor();
         this.showOrdering();
         this.showDirection();
         if (this.baselinePath && this.segmenter.newUiEnabled) {
             // in screen pixels, the same at every zoom: a width from the zoom
             // left each line as thick as the zoom it was last edited at
             this.baselinePath.strokeScaling = false;
-            this.baselinePath.strokeWidth = this.segmenter.wideLineStrokes ? 5 : 1;
+            // 0.75: on a 2x screen, 1.5 device pixels (fainter on a 1x one)
+            this.baselinePath.strokeWidth = this.segmenter.wideLineStrokes ? 2 : 0.75;
+            this.baselinePath.opacity = 1;
+            this.baselinePath.selectedColor = BASELINE_HANDLE_COLOR;
+            this.baselinePath._drawSelected = drawSquareHandles;
         } else if (this.baselinePath) {
             if (this.segmenter.wideLineStrokes) {
                 this.baselinePath.strokeWidth = 5 / this.segmenter.getRatio();
@@ -382,12 +446,34 @@ class SegmenterLine {
             : this.segmenter.oddMasksColor;
     }
 
+    /*
+     * How the mask looks: in the new UI a purple outline, filled when its line
+     * is selected; before, a translucent fill, darker when selected.
+     */
+    maskStyle(selected) {
+        if (!this.segmenter.newUiEnabled) {
+            return {
+                opacity: 0.2,
+                selectedColor: "black",
+                fillColor: selected
+                    ? this.segmenter.shadeColor(this.getMaskColor(), -50)
+                    : this.getMaskColor(),
+            };
+        }
+        return {
+            opacity: 1,
+            strokeColor: withAlpha(MASK_COLOR, MASK_STROKE_ALPHA),
+            strokeWidth: selected ? 2 : 1.5,
+            strokeScaling: false,
+            fillColor: withAlpha(MASK_COLOR, selected ? MASK_FILL_ALPHA : MASK_HIT_ALPHA),
+            selectedColor: MASK_HANDLE_COLOR,
+        };
+    }
+
     makeMaskPath() {
         this.maskPath = new Path({
             closed: true,
-            opacity: 0.2,
-            fillColor: this.getMaskColor(),
-            selectedColor: "black",
+            ...this.maskStyle(false),
             visible:
                 (this.baseline && this.baseline.length == 0) ||
                 this.segmenter.showMasks,
@@ -395,6 +481,7 @@ class SegmenterLine {
             locked: !this.segmenter.masksEditable(this),
             segments: this.mask,
         });
+        if (this.segmenter.newUiEnabled) this.maskPath._drawSelected = drawRoundHandles;
         // too resource intensive :(
         // if (this.mask.length > this.segmenter.maxSegments) this.maskPath.simplify();
     }
@@ -405,10 +492,7 @@ class SegmenterLine {
             // new UI: a selected line's mask is edited with its baseline
             this.maskPath.locked = false;
             this.maskPath.selected = true;
-            this.maskPath.fillColor = this.segmenter.shadeColor(
-                this.getMaskColor(),
-                -50,
-            );
+            this.maskPath.set(this.maskStyle(true));
             this.maskPath.bringToFront();
         }
         if (
@@ -417,10 +501,9 @@ class SegmenterLine {
         ) {
             this.baselinePath.selected = true;
             this.baselinePath.bringToFront();
-            this.baselinePath.strokeColor = this.segmenter.shadeColor(
-                this.segmenter.baselinesColor,
-                -50,
-            );
+            this.baselinePath.strokeColor = this.segmenter.newUiEnabled
+                ? BASELINE_SELECTED_COLOR
+                : this.segmenter.shadeColor(this.segmenter.baselinesColor, -50);
         }
         this.segmenter.addToSelection(this);
         this.selected = true;
@@ -432,7 +515,7 @@ class SegmenterLine {
         // also unselects any selected segments
         if (this.maskPath) {
             this.maskPath.selected = false;
-            this.maskPath.fillColor = this.getMaskColor();
+            this.maskPath.set(this.maskStyle(false));
             for (let i = 0; i < this.maskPath.segments.length; i++) {
                 if (this.maskPath.segments[i].point.selected) {
                     this.segmenter.removeFromSelection(
@@ -669,6 +752,15 @@ class SegmenterLine {
         }
     }
 
+    /*
+     * The bar at the start of the line: in the new UI the baseline's colour,
+     * before, a colour per line type.
+     */
+    directionColor() {
+        if (this.segmenter.newUiEnabled) return BASELINE_COLOR;
+        return this.segmenter.directionHintColors[this.type || "None"];
+    }
+
     createDirectionHint() {
         this.directionHint = new Path({
             visible: true,
@@ -676,7 +768,9 @@ class SegmenterLine {
             opacity: 0.5,
             strokeColor: this.hintColor,
             // new UI: screen pixels, as the baseline's
-            ...(this.segmenter.newUiEnabled ? { strokeScaling: false, strokeWidth: 4 } : {}),
+            ...(this.segmenter.newUiEnabled
+                ? { strokeScaling: false, strokeWidth: 4, opacity: 1 }
+                : {}),
         });
         this.segmenter.dirHintsGroup.addChild(this.directionHint);
     }
@@ -4130,8 +4224,13 @@ export class Segmenter {
     setColors() {
         var choices = ["#0000FF", "#9A56FF", "#11FF76"];
         if (this.baselinesColor == null) this.baselinesColor = choices[0];
-        this.evenMasksColor = this.baselinesColor;
-        this.oddMasksColor = this.changeHue(this.baselinesColor, 30);
+        // new UI: fixed colours (see BASELINE_COLOR), whatever was chosen in
+        // the legacy settings
+        if (this.newUiEnabled) this.baselinesColor = BASELINE_COLOR;
+        this.evenMasksColor = this.newUiEnabled ? MASK_COLOR : this.baselinesColor;
+        this.oddMasksColor = this.newUiEnabled
+            ? MASK_COLOR
+            : this.changeHue(this.baselinesColor, 30);
 
         for (let index in this.lineTypes) {
             let type = this.lineTypes[index];

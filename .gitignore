@@ -15,6 +15,7 @@ app/contributors/
 front/node_modules
 front/dist
 variables.env
+runpod.env
 .vscode/*
 .idea
 .venv

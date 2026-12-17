@@ -79,6 +79,50 @@ services:
       resources:
         limits: {cpus: "${ESCR_INFERENCE_CPUS:-2}", memory: "${ESCR_INFERENCE_MEM:-4g}"}
 
+  # ---- training on RunPod (deploy/README.md), off unless the profile is on:
+  # COMPOSE_PROFILES=remote-training. Only these two services read
+  # runpod.env, which holds the RunPod API key: web never sees it.
+
+  # trainings sent to RunPod: upstream's task runs here and waits while its
+  # pod trains. -c is how many pods may run at once, for everyone.
+  celery-remote-training:
+    <<: *custom
+    profiles: [remote-training]
+    env_file:
+      - variables.env
+      - path: runpod.env
+        required: false
+    environment:
+      - DJANGO_SETTINGS_MODULE=apps.escr_custom.settings
+      - RUNPOD_IMAGE=${RUNPOD_IMAGE:-${ESCR_IMAGE}}
+      - KRAKEN_TRAINING_DEVICE=cpu
+      - OMP_NUM_THREADS=${ESCR_REMOTE_CPUS:-2}
+    command: "celery -A escriptorium worker -l INFO -E -Ofair --prefetch-multiplier 1 -Q remote-gpu -c ${ESCR_REMOTE_PODS:-2} --max-tasks-per-child=1 -n remote@%h"
+    volumes:
+      - media:/usr/src/app/media
+    depends_on: [db, redis]
+    # restarting this service mid-training fails the trainings it ran: the
+    # reaper then terminates their pods within minutes
+    deploy:
+      resources:
+        limits: {cpus: "${ESCR_REMOTE_CPUS:-2}", memory: "${ESCR_REMOTE_MEM:-4g}"}
+
+  # terminates pods no running training owns, every 2 minutes
+  remote-training-reaper:
+    <<: *custom
+    profiles: [remote-training]
+    env_file:
+      - variables.env
+      - path: runpod.env
+        required: false
+    command: "python manage.py remote_training_reaper --loop 120"
+    volumes:
+      - media:/usr/src/app/media
+    depends_on: [db, redis]
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: "512m"}
+
   # upstream's services, unchanged but for their caps
   db:
     deploy:

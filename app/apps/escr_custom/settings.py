@@ -23,3 +23,42 @@ KRAKEN_TRAINING_BATCH_SIZE_VGSL = KRAKEN_TRAINING_BATCH_SIZE_VGSL or 8
 # the largest batch size one training may choose (training page, "Custom")
 KRAKEN_TRAINING_BATCH_SIZE_MAX = int(os.getenv('KRAKEN_TRAINING_BATCH_SIZE_MAX', 64))
 ROOT_URLCONF = 'escr_custom.urls'
+
+# ---- training on a rented GPU (escr_custom/remote) -----------------------
+# A training sent to RunPod gets a pod of its own (one RTX A5000) that is
+# terminated when the training ends. See deploy/README.md.
+#
+# Not secret, every service: offers the choice in the training page.
+REMOTE_TRAINING = os.getenv('REMOTE_TRAINING', '') == 'runpod'
+# the address the pod reaches this server at, e.g. https://escriptorium.example.org
+REMOTE_TRAINING_SERVER_URL = os.getenv('REMOTE_TRAINING_SERVER_URL', '').rstrip('/')
+# trainings one user may have queued or running on RunPod at once (the
+# remote-training worker's concurrency caps them for everyone)
+REMOTE_TRAINING_PER_USER = int(os.getenv('REMOTE_TRAINING_PER_USER', 1))
+# a pod is stopped by RunPod itself after this long, whatever happens here
+REMOTE_TRAINING_MAX_HOURS = float(os.getenv('REMOTE_TRAINING_MAX_HOURS', 12))
+# the pod has this long to download the image and claim its work
+REMOTE_TRAINING_START_MINUTES = float(os.getenv('REMOTE_TRAINING_START_MINUTES', 30))
+# without word from the pod for this long, the training has failed
+REMOTE_TRAINING_SILENCE_MINUTES = float(os.getenv('REMOTE_TRAINING_SILENCE_MINUTES', 15))
+# precision on the GPU (Lightning's names, e.g. bf16-mixed); empty keeps
+# KRAKEN_TRAINING_PRECISION
+REMOTE_TRAINING_PRECISION = os.getenv('REMOTE_TRAINING_PRECISION', '')
+# data loading workers on the pod
+REMOTE_TRAINING_LOAD_THREADS = int(os.getenv('REMOTE_TRAINING_LOAD_THREADS', 4))
+
+# Secret: only for the remote-training worker and the reaper (runpod.env, see
+# deploy/README.md), never for web. Never sent to a pod, a browser or a log.
+RUNPOD_API_KEY = os.getenv('RUNPOD_API_KEY', '')
+# this deployment's image (the pod runs the very same build)
+RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '')
+# RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
+RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
+RUNPOD_CLOUD = os.getenv('RUNPOD_CLOUD', 'SECURE')
+# lowest CUDA version of the pod's host: the image's PyTorch needs a driver
+# at least this recent
+RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.8')
+RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
+# names our pods start with; the reaper terminates pods so named that no
+# training of this server owns. Give each deployment sharing an account its own.
+RUNPOD_POD_PREFIX = os.getenv('RUNPOD_POD_PREFIX', 'escr-train')

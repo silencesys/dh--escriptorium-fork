@@ -101,6 +101,8 @@ jobs:
           cp variables.env_example variables.env
           ESCR_IMAGE=${{ steps.names.outputs.image }}:latest \
             docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
+          ESCR_IMAGE=${{ steps.names.outputs.image }}:latest COMPOSE_PROFILES=remote-training \
+            docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
 
       - name: Log in to the registry
         if: github.event_name != 'pull_request'
