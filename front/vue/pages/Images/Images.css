@@ -22,20 +22,9 @@ body:has(.escr-images-page) {
     background-color: var(--background);
 }
 
-/* ---- header ---- */
-.escr-images-page .escr-images-header {
-    display: flex;
+/* ---- header (custom/headers.css): it keeps its height above the images ---- */
+.escr-images-page .escr-page-head {
     flex: none;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 20px;
-}
-.escr-images-page .escr-images-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
 }
 
 /* ---- toolbar ---- */
@@ -78,9 +67,6 @@ body:has(.escr-images-page) {
     border-radius: 8px;
     background-color: var(--background1);
     font-size: 13px;
-}
-.escr-images-toolbar .escr-text-field.search-text-field input {
-    width: 220px;
 }
 .escr-images-toolbar .escr-text-field.range-text-field input {
     width: 160px;

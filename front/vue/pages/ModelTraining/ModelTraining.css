@@ -1,5 +1,5 @@
 /*
- * Model training: the title with the Browse / Selected switch, then the
+ * Model training: the title with the Browse / Selected tabs under it, then the
  * training data on the left and, on the right, one panel that runs from the
  * data to the model to the start button. Both fill the viewport and scroll on
  * their own, so the start button is always in view.
@@ -17,14 +17,13 @@
 }
 
 /* ---- header ---- */
-.escr-model-training .escr-training-header {
-    display: flex;
+/* the title, the tabs under it (custom/headers.css); the column's 20px gap
+   and these 4px make the header's 24px */
+.escr-body #main.escr-vue-enabled .escr-model-training .escr-training-header {
     flex: none;
-    align-items: center;
-    gap: 24px;
+    margin-bottom: 4px;
 }
 .escr-model-training .escr-training-header h1 {
-    margin: 0;
     font-size: 24px;
     font-weight: 700;
     line-height: 33px;

@@ -21,14 +21,17 @@ class RemoteTrainingJob(models.Model):
     queryset updates of its own fields, the runner API under a row lock, so
     neither overwrites the other.
     """
+    WAITING = 'waiting'    # held here until another of its user's ends (remote/turns.py)
     QUEUED = 'queued'      # sent to the worker, not started yet
     STARTING = 'starting'  # pod requested, not claimed its work yet
     RUNNING = 'running'    # the pod is training
     DONE = 'done'
     FAILED = 'failed'
     CANCELED = 'canceled'
-    STATUSES = [(s, s) for s in (QUEUED, STARTING, RUNNING, DONE, FAILED, CANCELED)]
+    STATUSES = [(s, s) for s in (WAITING, QUEUED, STARTING, RUNNING, DONE, FAILED, CANCELED)]
     FINAL = (DONE, FAILED, CANCELED)
+    # sent: what counts against REMOTE_TRAINING_PER_USER
+    SENT = (QUEUED, STARTING, RUNNING)
 
     # a run: the server prepared it, the pod works on it, how it ended
     RUN_PENDING = 'pending'
@@ -44,6 +47,8 @@ class RemoteTrainingJob(models.Model):
     task_id = models.CharField(max_length=64, blank=True, db_index=True)
     status = models.CharField(max_length=16, choices=STATUSES, default=QUEUED, db_index=True)
     message = models.TextField(blank=True)
+    # a waiting training's task, until it is sent: {task, kwargs}
+    held = models.JSONField(default=dict, blank=True)
 
     # sha256 of the pod's token; emptied when the training ends, which
     # revokes the token

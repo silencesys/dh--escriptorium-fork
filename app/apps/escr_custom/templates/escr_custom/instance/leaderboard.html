@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load i18n l10n timedelta escr_ui %}
+{% comment %}
+The leaderboard (escr_custom.instance.views.Leaderboard): every user's disk,
+CPU and GPU use and tasks, for staff. The legacy UI keeps
+reporting/quotas_leaderboard.html. Styles: front/custom/instance.css.
+{% endcomment %}
+{% block head_title %}{% trans "Leaderboard" %}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-instance">
+    <header class="escr-page-head">
+        <h1>{% trans "Leaderboard" %}</h1>
+        <form method="get" class="escr-page-actions" role="search">
+            <input type="hidden" name="sort" value="{{ sort }}">
+            <div class="escr-search-input">
+                <input type="search" name="q" value="{{ search }}" class="escr-search-input-field"
+                       placeholder="{% trans 'Username, email, name or ID' %}"
+                       aria-label="{% trans 'Search users' %}">
+                {% if search %}<a class="escr-search-input-clear" href="?sort={{ sort|urlencode }}" title="{% trans 'Clear the search' %}" aria-label="{% trans 'Clear the search' %}">{% icon "x" 14 %}</a>{% endif %}
+            </div>
+        </form>
+        <p class="escr-page-sub">{% blocktrans count counter=page_obj.paginator.count %}{{ counter }} user{% plural %}{{ counter }} users{% endblocktrans %}{% if search %} {% blocktrans %}matching “{{ search }}”{% endblocktrans %}{% endif %}</p>
+    </header>
+
+    <section class="escr-tasks-list" aria-label="{% trans 'Users' %}">
+        <div class="escr-instance-scroll">
+        <table class="table escr-tasks-table escr-leaderboard">
+            <thead>
+                <tr class="escr-leaderboard-groups">
+                    <th colspan="2"></th>
+                    {% for key, label in groups %}
+                    <th colspan="{% if key == 'usage' %}3{% else %}2{% endif %}" scope="colgroup" class="escr-leaderboard-group">{{ label }}</th>
+                    {% endfor %}
+                </tr>
+                <tr>
+                    {% for column in columns %}
+                    <th scope="col" class="{% if column.key != 'username' %}escr-num{% endif %}{% if column.starts_group %} is-group-start{% endif %}"
+                        {% if column.sorted %}aria-sort="{{ column.sorted }}"{% endif %}>
+                        <a class="escr-sort{% if column.sorted %} is-sorted{% endif %}" href="{{ column.url }}">{{ column.label }}{% if column.sorted == "descending" %}{% icon "arrow-down" 12 %}{% elif column.sorted == "ascending" %}{% icon "arrow-up" 12 %}{% endif %}</a>
+                    </th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for user in page_obj %}
+                <tr>
+                    <td class="escr-num escr-muted">{{ user.id }}</td>
+                    <td class="escr-leaderboard-user">{{ user.username }}</td>
+                    <td class="escr-num is-group-start">{% include "escr_custom/instance/quota.html" with quota=user.disk size=True %}</td>
+                    <td class="escr-num">{% include "escr_custom/instance/quota.html" with quota=user.cpu total=user.total_cpu_usage|default_if_none:0 %}</td>
+                    <td class="escr-num">{% include "escr_custom/instance/quota.html" with quota=user.gpu total=user.total_gpu_usage|default_if_none:0 %}</td>
+                    <td class="escr-num is-group-start">{{ user.total_tasks }}</td>
+                    <td class="escr-num">{% if user.total_runtime %}{{ user.total_runtime|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td class="escr-num is-group-start">{% if user.last_week_tasks %}{{ user.last_week_tasks }}{% else %}<span class="escr-muted">0</span>{% endif %}</td>
+                    <td class="escr-num">{% if user.last_week_runtime %}{{ user.last_week_runtime|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td class="escr-num is-group-start">{% if user.last_day_tasks %}{{ user.last_day_tasks }}{% else %}<span class="escr-muted">0</span>{% endif %}</td>
+                    <td class="escr-num">{% if user.last_day_runtime %}{{ user.last_day_runtime|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="11" class="escr-tasks-empty">{% trans "No user matches this search." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% include 'includes/pagination.html' %}
+    </section>
+</div>
+{% endblock %}

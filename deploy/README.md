@@ -201,7 +201,7 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | Setting | Default | |
 |---|---|---|
 | `REMOTE_TRAINING_MAX_HOURS` | 12 | RunPod stops a pod after this, whatever happens |
-| `REMOTE_TRAINING_PER_USER` | 1 | trainings one user may have on RunPod at once |
+| `REMOTE_TRAINING_PER_USER` | 1 | trainings one user may have on RunPod at once; their others wait, then join the queue behind other users' trainings (`remote/turns.py`) |
 | `ESCR_REMOTE_PODS` (`.env`) | 2 | pods running at once, for everyone |
 | `REMOTE_TRAINING_START_MINUTES` | 30 | time to wait for a free GPU, then again for the pod to start (image pull included) |
 | `REMOTE_TRAINING_SILENCE_MINUTES` | 15 | silence from a pod before its training fails |

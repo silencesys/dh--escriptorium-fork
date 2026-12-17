@@ -221,9 +221,6 @@ export default {
          * What still stands in the way of training, if anything
          */
         blocker() {
-            if (this.target === "runpod" && this.remoteBusy) {
-                return "You already have a training on RunPod: wait for it to end.";
-            }
             const items = this.currentCollection.items || [];
             if (items.length === 0) {
                 return this.dirty
@@ -272,8 +269,11 @@ export default {
             const rented = gpus && gpus.length > 1
                 ? `GPU (the first free of ${gpus.join(", ")})`
                 : gpu;
-            return `A rented ${rented} starts for this training (a few minutes) ` +
-                `and is removed as soon as it ends; at most ${hours} hours.`;
+            const start = this.remoteBusy
+                ? "It waits until your training on RunPod ends, then a rented " +
+                    `${rented} starts for it, in turn with other people's trainings`
+                : `A rented ${rented} starts for this training (a few minutes)`;
+            return `${start} and is removed as soon as it ends; at most ${hours} hours.`;
         },
         modelTypeOptions() {
             return [
@@ -334,13 +334,15 @@ export default {
                 }
 
                 this.optionErrors = {};
+                let waiting = false;
                 if (this.target === "runpod") {
                     // our endpoint: upstream's training, fitted on a rented GPU
-                    await trainCollectionWithOptions(
+                    const { data } = await trainCollectionWithOptions(
                         this.currentCollection.id,
                         this.modelType,
                         { ...payload, options: this.options, target: "runpod" },
                     );
+                    waiting = !!data?.waiting;
                     this.remote.active += 1;
                 } else if (Object.keys(this.options).length) {
                     // our endpoint: upstream's training, with the settings
@@ -358,9 +360,11 @@ export default {
 
                 this.$store.dispatch("alerts/add", {
                     color: "success",
-                    message: this.target === "runpod"
-                        ? "Training queued: its GPU starts shortly."
-                        : "Training job successfully queued!",
+                    message: this.target !== "runpod"
+                        ? "Training job successfully queued!"
+                        : waiting
+                            ? "Training added: it starts when your other training on RunPod ends."
+                            : "Training queued: its GPU starts shortly.",
                 });
             } catch (error) {
                 const optionErrors = error?.response?.data?.options;

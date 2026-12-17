@@ -37,7 +37,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from . import bundle
+from . import bundle, turns
 from .models import RemoteTrainingJob as Job
 from .runpod import RunPod, RunPodError
 
@@ -481,6 +481,8 @@ class Session:
         Job.objects.filter(pk=job.pk).update(**updates)
         shutil.rmtree(job.work_dir, ignore_errors=True)
         logger.info('Remote training %s ended: %s %s', job.pk, status, message)
+        # its user's next training, if one waits, takes its turn
+        turns.try_send_next(job.user_id)
 
     # ---- helpers ---------------------------------------------------------
 

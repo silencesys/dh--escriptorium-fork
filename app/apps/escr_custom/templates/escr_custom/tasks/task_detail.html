@@ -9,14 +9,16 @@ keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
 {% block body %}
 <div class="escr-tasks escr-task">
     <a class="escr-task-back" href="{% url 'report-list' %}">{% icon "arrow-left" 14 %}{% trans "My Tasks" %}</a>
-    <h1>{{ report.label }}</h1>
-    <p class="escr-task-state">
-        <span class="escr-state escr-state--{{ report.state.key }}">{% icon report.state.icon 16 %}{{ report.state.label }}</span>
-        {% if report.document %}
-        <span class="escr-task-sep" aria-hidden="true">·</span>
-        <a href="{% url 'document-detail' report.document.pk %}">{% icon "file-text" 14 %}{{ report.document.name }}</a>
-        {% endif %}
-    </p>
+    <header class="escr-page-head">
+        <h1>{{ report.label }}</h1>
+        <p class="escr-page-sub escr-task-state">
+            <span class="escr-state escr-state--{{ report.state.key }}">{% icon report.state.icon 16 %}{{ report.state.label }}</span>
+            {% if report.document %}
+            <span class="escr-task-sep" aria-hidden="true">·</span>
+            <a href="{% url 'document-detail' report.document.pk %}">{% icon "file-text" 14 %}{{ report.document.name }}</a>
+            {% endif %}
+        </p>
+    </header>
 
     <dl class="escr-task-facts">
         <div class="escr-task-fact">
@@ -65,7 +67,7 @@ keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
             <h2 id="escr-task-training-{{ training.run.pk }}">{% icon "activity" 16 %}{% trans "Training" %}{% if trainings|length > 1 %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h2>
             <a href="{% url 'training-runs' %}">{% trans "All training runs" %}</a>
         </div>
-        {% include "escr_custom/runs/summary.html" %}
+        {% include "escr_custom/runs/summary.html" with in_task=True %}
         {% include "escr_custom/runs/report.html" %}
     </section>
     {% endfor %}

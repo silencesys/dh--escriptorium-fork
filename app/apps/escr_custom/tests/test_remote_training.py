@@ -18,7 +18,7 @@ from unittest import mock
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from escr_custom.remote import bundle, reaper
+from escr_custom.remote import bundle, reaper, turns
 from escr_custom.remote.models import RemoteTrainingJob as Job
 from escr_custom.remote.runpod import RunPod, RunPodError
 from escr_custom.remote.session import (
@@ -607,9 +607,89 @@ class ApiTestCase(CoreFactoryTestCase):
         self.assertEqual(kwargs[hooks.OPTIONS_KWARG], {'epochs': 5})
         self.assertNotIn('target', kwargs)
 
-    def test_one_at_a_time_per_user(self):
+    def test_a_users_next_training_waits_its_turn(self):
         Job.objects.create(user=self.user, status=Job.RUNNING)
-        self.assertEqual(self.post(target='runpod').status_code, 429)
+        with mock.patch.object(tasks.train_from_collection, 'apply_async') as apply_async:
+            response = self.post(target='runpod', options={'epochs': 5})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()['waiting'])
+        apply_async.assert_not_called()
+        job = Job.objects.get(user=self.user, status=Job.WAITING)
+        self.assertEqual(job.held['task'], 'train_from_collection')
+        self.assertEqual(job.held['kwargs'][hooks.REMOTE_KWARG], {'job': job.pk})
 
     def test_unknown_target(self):
         self.assertEqual(self.post(target='colab').status_code, 400)
+
+
+class TurnsTestCase(RemoteTestCase):
+    """Trainings on RunPod take turns between users (remote/turns.py)."""
+
+    def waiting(self, user=None):
+        job = Job.objects.create(user=user or self.user)
+        turns.hold(job, 'train_from_collection', {'model_pk': 1, hooks.REMOTE_KWARG: {'job': job.pk}})
+        return job
+
+    def send(self, user=None):
+        with mock.patch.object(tasks.train_from_collection, 'apply_async',
+                               return_value=mock.Mock(id='task-1')) as apply_async:
+            sent = turns.send_next((user or self.user).pk)
+        return sent, apply_async
+
+    def test_sent_when_the_users_training_ends_behind_others(self):
+        running = Job.objects.create(user=self.user, status=Job.RUNNING)
+        first, second = self.waiting(), self.waiting()
+        self.assertEqual(self.send()[0], [])
+        Job.objects.filter(pk=running.pk).update(status=Job.DONE)
+        sent, apply_async = self.send()
+        self.assertEqual(sent, [first.pk])  # the oldest, alone
+        self.assertEqual(apply_async.call_args.kwargs['queue'], 'remote-gpu')
+        first.refresh_from_db()
+        self.assertEqual((first.status, first.task_id, first.held), (Job.QUEUED, 'task-1', {}))
+        self.assertEqual(Job.objects.get(pk=second.pk).status, Job.WAITING)
+
+    def test_another_users_training_is_not_held_back(self):
+        Job.objects.create(user=self.user, status=Job.RUNNING)
+        self.waiting()
+        other = self.factory.make_user()
+        theirs = self.waiting(other)
+        self.assertEqual(self.send(other)[0], [theirs.pk])
+
+    def test_a_failed_send_leaves_it_waiting(self):
+        job = self.waiting()
+        with mock.patch.object(tasks.train_from_collection, 'apply_async', side_effect=OSError('no broker')):
+            self.assertEqual(turns.try_send_next(self.user.pk), [])
+        self.assertEqual(Job.objects.get(pk=job.pk).status, Job.WAITING)
+
+    def test_the_end_of_a_training_sends_the_next(self):
+        running = Job.objects.create(user=self.user, status=Job.RUNNING)
+        job = self.waiting()
+        with mock.patch.object(tasks.train_from_collection, 'apply_async',
+                               return_value=mock.Mock(id='task-2')):
+            Session(running.pk, 'recognition').close(Job.DONE)
+        self.assertEqual(Job.objects.get(pk=job.pk).status, Job.QUEUED)
+
+    def test_the_reaper_sends_a_missed_turn_and_leaves_waiting_ones_alone(self):
+        Job.objects.create(user=self.user, status=Job.RUNNING, worker_seen_at=timezone.now())
+        job = self.waiting()
+        Job.objects.filter(pk=job.pk).update(created_at=timezone.now() - timedelta(days=5))
+        reaper.reap(client=self.runpod)
+        self.assertEqual(Job.objects.get(pk=job.pk).status, Job.WAITING)
+        other = self.factory.make_user()
+        theirs = self.waiting(other)
+        with mock.patch.object(tasks.train_from_collection, 'apply_async',
+                               return_value=mock.Mock(id='task-3')):
+            reaper.reap(client=self.runpod)
+        self.assertEqual(Job.objects.get(pk=theirs.pk).status, Job.QUEUED)
+
+    def test_only_its_user_cancels_a_waiting_training(self):
+        Job.objects.create(user=self.user, status=Job.RUNNING)
+        job = self.waiting()
+        url = reverse('remote-training-cancel', args=[job.pk])
+        self.client.force_login(self.factory.make_user())
+        self.assertEqual(self.client.post(url).status_code, 404)
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(reverse('report-list')), 'Waiting for its turn')
+        self.assertRedirects(self.client.post(url), reverse('report-list'))
+        self.assertEqual(Job.objects.get(pk=job.pk).status, Job.CANCELED)
+        self.assertEqual(self.client.post(url).status_code, 404)

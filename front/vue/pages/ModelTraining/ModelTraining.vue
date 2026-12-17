@@ -2,7 +2,7 @@
     <EscrPage class="escr-model-training">
         <template #page-content>
             <div class="escr-training">
-                <header class="escr-training-header">
+                <header class="escr-training-header escr-page-head">
                     <h1>Model training</h1>
                     <EscrTabs
                         v-model="activeTab"

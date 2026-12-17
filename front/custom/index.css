@@ -7,12 +7,14 @@
 @import "./menus.css";
 @import "./lists.css";
 @import "./controls.css";
+@import "./headers.css";
 @import "./models.css";
 @import "./sharing.css";
 @import "./annotations.css";
 @import "./forms.css";
 @import "./tasks.css";
 @import "./training.css";
+@import "./instance.css";
 @import "./modals.css";
 @import "./filters.css";
 @import "./scrollbars.css";

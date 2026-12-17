@@ -4,10 +4,12 @@ Small helpers for our Django templates ({% load escr_ui %}):
 - {% icon "cpu" %}: a Lucide icon (https://lucide.dev, ISC licence), drawn
   like the Vue UI's. The shapes are copied from the lucide package the front
   end uses; add one here when a template needs it.
+- {% status_level "ok" %}: a level of the instance status, icon and label.
 - {{ value|minutes }}: CPU/GPU minutes, as precise as their size needs.
 """
 from django import template
 from django.utils.html import format_html, format_html_join
+from django.utils.translation import gettext_lazy as _
 
 register = template.Library()
 
@@ -137,6 +139,37 @@ ICONS = {
         ('path', {'d': 'M14 2v5a1 1 0 0 0 1 1h5'}),
         ('path', {'d': 'M10 9H8'}), ('path', {'d': 'M16 13H8'}), ('path', {'d': 'M16 17H8'}),
     ],
+    'search': [
+        ('path', {'d': 'm21 21-4.34-4.34'}), ('circle', {'cx': '11', 'cy': '11', 'r': '8'}),
+    ],
+    'x': [
+        ('path', {'d': 'M18 6 6 18'}), ('path', {'d': 'm6 6 12 12'}),
+    ],
+    'arrow-up': [
+        ('path', {'d': 'm5 12 7-7 7 7'}), ('path', {'d': 'M12 19V5'}),
+    ],
+    'arrow-down': [
+        ('path', {'d': 'M12 5v14'}), ('path', {'d': 'm19 12-7 7-7-7'}),
+    ],
+    'users': [
+        ('path', {'d': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'}),
+        ('path', {'d': 'M16 3.128a4 4 0 0 1 0 7.744'}),
+        ('path', {'d': 'M22 21v-2a4 4 0 0 0-3-3.87'}),
+        ('circle', {'cx': '9', 'cy': '7', 'r': '4'}),
+    ],
+    'list-checks': [
+        ('path', {'d': 'M13 5h8'}), ('path', {'d': 'M13 12h8'}), ('path', {'d': 'M13 19h8'}),
+        ('path', {'d': 'm3 17 2 2 4-4'}), ('path', {'d': 'm3 7 2 2 4-4'}),
+    ],
+}
+
+# a level of the instance status (escriptorium/status.py): icon and words,
+# never the colour alone
+LEVELS = {
+    'ok': ('circle-check', _('OK')),
+    'info': ('info', _('Idle')),
+    'warning': ('triangle-exclamation-point', _('Warning')),
+    'error': ('circle-x', _('Error')),
 }
 
 
@@ -153,6 +186,13 @@ def icon(name, size=16, css_class=''):
         'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{}</svg>',
         css_class, size, size, nodes,
     )
+
+
+@register.simple_tag
+def status_level(status):
+    """An instance status level ('ok', 'warning'...) as icon and label."""
+    name, label = LEVELS.get(status, ('info', status))
+    return format_html('<span class="escr-level escr-level--{}">{}{}</span>', status, icon(name, 14), label)
 
 
 @register.filter

@@ -27,7 +27,11 @@ html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .float-sm-
     float: none;
 }
 html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > #models-table {
-    margin-top: 28px;
+    margin-top: var(--page-head-gap);
+}
+/* the primary action last, as in every header (headers.css) */
+html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .float-sm-right > .btn-success {
+    order: 1;
 }
 /* the retention notice: a quiet note under the list */
 html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .jumbotron {

@@ -12,10 +12,15 @@ the new UI.
 """
 from datetime import date, timedelta
 
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
+from django.http import Http404
+from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.views import View
+from escr_custom.remote import turns
 from escr_custom.remote.models import RemoteTrainingJob as Job
 from escr_custom.runs.display import run_display
 from escr_custom.runs.models import TrainingRun
@@ -109,6 +114,7 @@ def state_display(report):
 
 # a training on RunPod, as a task's state
 RENTAL_STATES = {
+    Job.WAITING: ('canceled', 'clock', _('Waiting for its turn')),
     Job.QUEUED: ('active', 'circle-dashed', _('Queued')),
     Job.STARTING: ('active', 'loader-circle', _('Starting the GPU')),
     Job.RUNNING: ('active', 'loader-circle', _('Training')),
@@ -116,6 +122,7 @@ RENTAL_STATES = {
     Job.FAILED: ('failed', 'circle-x', _('Crashed')),
     Job.CANCELED: ('canceled', 'ban', _('Canceled')),
 }
+WAITING_NOTE = _('Starts when your other training on RunPod ends')
 # how many trainings the RunPod tile lists
 RENTALS_SHOWN = 5
 
@@ -136,9 +143,10 @@ def rental_display(job, now, report_pk=None):
         'report_pk': report_pk,
         'state': {'key': key, 'icon': icon, 'label': label},
         'active': not job.is_final,
-        # a training waiting for a free GPU says so
-        'note': job.message if job.status in (Job.QUEUED, Job.STARTING) else '',
-        'error': job.message if job.status == Job.FAILED else '',
+        'waiting': job.status == Job.WAITING,
+        # a training waiting for its turn or a free GPU says so
+        'note': WAITING_NOTE if job.status == Job.WAITING else (
+            job.message if job.status in (Job.QUEUED, Job.STARTING) else ''),
         'gpu': job.gpu,
         'rate': job.pod_cost_per_hour,
         'cost': job.cost(now),
@@ -349,3 +357,13 @@ class TaskDetail(NewUITemplateMixin, ReportDetail):
             .order_by('part') if report.task_id else []
         context['trainings'] = [run_display(run, report) for run in runs]
         return context
+
+
+class CancelWaiting(LoginRequiredMixin, View):
+    """Cancels a training of the user's still waiting for its turn on RunPod
+    (one already sent is canceled from its task, like any task)."""
+
+    def post(self, request, pk):
+        if not turns.cancel_waiting(pk, request.user):
+            raise Http404
+        return redirect('report-list')

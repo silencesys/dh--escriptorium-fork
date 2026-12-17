@@ -16,20 +16,6 @@ html.dark-mode:has(#main.escr-vue-enabled) .escr-tasks {
 }
 
 /* ---- the list ---- */
-html:has(#main.escr-vue-enabled) .escr-runs-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-html:has(#main.escr-vue-enabled) .escr-runs-head h1 {
-    margin: 0;
-}
-html:has(#main.escr-vue-enabled) .escr-runs-actions {
-    display: flex;
-    gap: 8px;
-}
 html:has(#main.escr-vue-enabled) .escr-runs-progress {
     display: flex;
     align-items: center;
@@ -268,6 +254,12 @@ html:has(#main.escr-vue-enabled) .escr-run-axis {
     font-size: 11px;
     font-variant-numeric: tabular-nums;
 }
+/* a training that ended before its first epoch: one line, no empty charts */
+html:has(#main.escr-vue-enabled) .escr-run-none {
+    margin: 0;
+    color: var(--text3);
+    font-size: 13px;
+}
 html:has(#main.escr-vue-enabled) .escr-run-empty {
     display: flex;
     align-items: center;
@@ -315,23 +307,35 @@ html:has(#main.escr-vue-enabled) .escr-run-best {
 }
 
 /* settings, and a task's details: label and value on a line */
-html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dl {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 0 24px;
+/* settings: the card around the list; the rows' lines go between rows, never
+   above the first or under the last: each row draws its top line, and the
+   list clips the first row's (whatever the number of columns) */
+html:has(#main.escr-vue-enabled) :is(.escr-run-settings-card, .escr-task-details dl) {
     margin: 0;
     padding: 6px 18px;
     border: 1px solid var(--divider);
     border-radius: 12px;
     background-color: var(--background1);
 }
+html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0 24px;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-run-settings dl {
+    overflow: hidden;
+}
 html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dl > div {
     display: flex;
     justify-content: space-between;
     gap: 16px;
     padding: 8px 0;
-    border-bottom: 1px solid var(--divider);
     font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .escr-run-settings dl > div {
+    margin-top: -1px;
+    border-top: 1px solid var(--divider);
 }
 html:has(#main.escr-vue-enabled) :is(.escr-run-settings, .escr-task-details) dt {
     color: var(--text2);
@@ -351,9 +355,6 @@ html:has(#main.escr-vue-enabled) .escr-task-details code {
     color: var(--text2);
     font-size: 12px;
     font-weight: 400;
-}
-html:has(#main.escr-vue-enabled) .escr-task-details {
-    margin-bottom: 16px;
 }
 /* a short list (six items at most): each value under its label, no row rules */
 html:has(#main.escr-vue-enabled) .escr-task-details dl {
@@ -377,9 +378,6 @@ html:has(#main.escr-vue-enabled) .escr-task-details dd {
 }
 
 /* a task that trained: its curves, then a link to everything */
-html:has(#main.escr-vue-enabled) .escr-task-training {
-    margin-bottom: 32px;
-}
 html:has(#main.escr-vue-enabled) .escr-task-training-head {
     display: flex;
     align-items: baseline;
@@ -406,4 +404,16 @@ html:has(#main.escr-vue-enabled) .escr-run-verdict .escr-icon {
 }
 html:has(#main.escr-vue-enabled) .escr-run-verdict[data-level="good"] .escr-icon {
     color: var(--status-success);
+}
+
+/* a task's page: 32px between its sections, 24px between a training's parts
+   (its figures and curves, every epoch, its settings), 12px under a heading */
+html:has(#main.escr-vue-enabled) .escr-task > :is(.escr-task-facts, .escr-task-details, .escr-task-rental, .escr-task-training, .escr-task-log) {
+    margin: 0 0 32px;
+}
+html:has(#main.escr-vue-enabled) .escr-task > :last-child {
+    margin-bottom: 0;
+}
+html:has(#main.escr-vue-enabled) :is(.escr-run-epochs, .escr-run-settings) {
+    margin: 24px 0 0;
 }

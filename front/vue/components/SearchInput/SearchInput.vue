@@ -4,6 +4,7 @@
             type="text"
             :value="value"
             :placeholder="placeholder"
+            :aria-label="label || placeholder"
             :disabled="disabled"
             @input="handleInput"
             @keyup.enter="onEnter"
@@ -16,15 +17,25 @@
             class="escr-search-input-clear"
             aria-label="Clear search"
         >
-            ×
+            <XIcon />
         </button>
     </div>
 </template>
 
 <script>
+import { XIcon } from "../Icons/Lucide/icons";
+
 export default {
     name: "EscrSearchInput",
+    components: { XIcon },
     props: {
+        /**
+         * Accessible name of the field, when the placeholder isn't one.
+         */
+        label: {
+            type: String,
+            default: "",
+        },
         /**
          * The current value of the search input.
          */

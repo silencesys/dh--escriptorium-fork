@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% load i18n l10n timedelta escr_ui %}
+{% comment %}
+The instance status (escr_custom.instance.views.instance_status), for
+superusers: upstream's checks (escriptorium/status.py) as tiles. The legacy
+UI keeps instance_status.html. Styles: front/custom/instance.css.
+{% endcomment %}
+{% block head_title %}{% trans "Instance status" %}{% endblock %}
+{% block extrastyle %}<meta http-equiv="refresh" content="30">{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-instance">
+    <header class="escr-page-head">
+        <h1>{% trans "Instance status" %}</h1>
+        <div class="escr-page-actions">
+            <a class="btn btn-secondary" href="{% url 'instance-status-json' %}">{% trans "As JSON" %}</a>
+        </div>
+    </header>
+
+    <section class="escr-instance-banner" data-level="{{ status.status }}" aria-label="{% trans 'Overall status' %}">
+        <span class="escr-instance-banner-icon">{% if status.status == "ok" %}{% icon "circle-check" 20 %}{% elif status.status == "warning" %}{% icon "triangle-exclamation-point" 20 %}{% else %}{% icon "circle-x" 20 %}{% endif %}</span>
+        <div class="escr-instance-banner-text">
+            <p class="escr-instance-verdict">{{ verdict }}</p>
+            <p class="escr-instance-sub">
+                eScriptorium {{ status.versions.escriptorium }}{% if status.versions.kraken %} · kraken {{ status.versions.kraken }}{% endif %}
+                · {% blocktrans with time=collected_at|time:"H:i:s" %}checked at {{ time }}, again every 30 s{% endblocktrans %}
+            </p>
+        </div>
+    </section>
+
+    <div class="escr-bento escr-instance-bento">
+        {# ---- services ---- #}
+        {% with section=sections.services %}
+        <section class="escr-tile" aria-labelledby="escr-status-services">
+            <div class="escr-tile-head">
+                <h2 class="escr-tile-title" id="escr-status-services"><span class="escr-tile-icon">{% icon "database" %}</span>{% trans "Services" %}</h2>
+                {% status_level section.status %}
+            </div>
+            {% if section.error %}
+            <p class="escr-tile-status" data-level="critical">{% icon "circle-x" 14 %}{{ section.error }}</p>
+            {% else %}
+            <ul class="escr-instance-rows">
+                {% for check in services %}
+                <li>
+                    <span class="escr-instance-row-name">{{ check.name }}</span>
+                    <span class="escr-instance-row-detail">
+                        {% if check.error %}<span class="escr-instance-error">{{ check.error }}</span>
+                        {% elif check.ms is not None %}{{ check.ms }} ms
+                        {% elif check.pending_count %}{% blocktrans count n=check.pending_count %}{{ n }} pending{% plural %}{{ n }} pending{% endblocktrans %}
+                        {% elif check.status == "ok" %}{% trans "none pending" %}{% endif %}
+                    </span>
+                    {% status_level check.status %}
+                </li>
+                {% if check.pending %}<li class="escr-instance-row-more">{{ check.pending|join:", " }}</li>{% endif %}
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </section>
+        {% endwith %}
+
+        {# ---- users ---- #}
+        {% with section=sections.users %}
+        <section class="escr-tile" aria-labelledby="escr-status-users">
+            <div class="escr-tile-head">
+                <h2 class="escr-tile-title" id="escr-status-users"><span class="escr-tile-icon">{% icon "users" %}</span>{% trans "Users" %}</h2>
+                {% status_level section.status %}
+            </div>
+            {% if section.error %}
+            <p class="escr-tile-status" data-level="critical">{% icon "circle-x" 14 %}{{ section.error }}</p>
+            {% else %}
+            <p class="escr-tile-hint escr-instance-label">{% trans "Active in the last" %}</p>
+            <dl class="escr-instance-stats">
+                {% for window, count in section.active_users.items %}
+                <div><dt>{{ window }}</dt><dd>{{ count }}</dd></div>
+                {% endfor %}
+            </dl>
+            <ul class="escr-instance-rows">
+                <li><span class="escr-instance-row-name">{% trans "Open pages" %}</span><span class="escr-instance-row-detail">{% blocktrans count users=section.open_pages_users %}{{ users }} user{% plural %}{{ users }} users{% endblocktrans %}</span><span class="escr-instance-row-value">{{ section.open_pages }}</span></li>
+                <li><span class="escr-instance-row-name">{% trans "Logins, last 24 hours" %}</span><span class="escr-instance-row-value">{{ section.logins_24h }}</span></li>
+                <li><span class="escr-instance-row-name">{% trans "New accounts, last 7 days" %}</span><span class="escr-instance-row-value">{{ section.new_accounts_7d }}</span></li>
+            </ul>
+            {% endif %}
+        </section>
+        {% endwith %}
+
+        {# ---- storage ---- #}
+        {% with section=sections.storage %}
+        <section class="escr-tile" aria-labelledby="escr-status-storage">
+            <div class="escr-tile-head">
+                <h2 class="escr-tile-title" id="escr-status-storage"><span class="escr-tile-icon">{% icon "hard-drive" %}</span>{% trans "Storage" %}</h2>
+                {% status_level section.status %}
+            </div>
+            {% if section.error %}
+            <p class="escr-tile-status" data-level="critical">{% icon "circle-x" 14 %}{{ section.error }}</p>
+            {% else %}
+            {% with media=section.media %}
+            <p class="escr-tile-value">{{ media.used_percent|floatformat:0 }}<span class="escr-tile-unit">%</span><span class="escr-tile-of">{% trans "of media storage used" %}</span></p>
+            <div class="escr-meter" data-level="{% if media.status == 'error' %}critical{% elif media.status == 'warning' %}warning{% endif %}" role="meter"
+                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ media.used_percent|unlocalize }}" aria-label="{% trans 'Media storage used' %}">
+                <span class="escr-meter-fill" style="width: {{ media.used_percent|unlocalize }}%"></span>
+            </div>
+            <ul class="escr-instance-rows">
+                <li><span class="escr-instance-row-name">{% trans "Free" %}</span><span class="escr-instance-row-value">{% blocktrans with free=media.free|filesizeformat total=media.total|filesizeformat %}{{ free }} of {{ total }}{% endblocktrans %}</span></li>
+                {% if section.database_size %}<li><span class="escr-instance-row-name">{% trans "Database" %}</span><span class="escr-instance-row-value">{{ section.database_size|filesizeformat }}</span></li>{% endif %}
+            </ul>
+            {% endwith %}
+            {% endif %}
+        </section>
+        {% endwith %}
+
+        {# ---- tasks ---- #}
+        {% with section=sections.tasks %}
+        <section class="escr-tile escr-instance-wide" aria-labelledby="escr-status-tasks">
+            <div class="escr-tile-head">
+                <h2 class="escr-tile-title" id="escr-status-tasks"><span class="escr-tile-icon">{% icon "list-checks" %}</span>{% trans "Tasks" %}</h2>
+                {% status_level section.status %}
+            </div>
+            {% if section.error %}
+            <p class="escr-tile-status" data-level="critical">{% icon "circle-x" 14 %}{{ section.error }}</p>
+            {% else %}
+            <div class="escr-instance-task-stats">
+                <dl class="escr-instance-stats">
+                    <div><dt>{% trans "Queued" %}</dt><dd>{{ section.queued }}</dd></div>
+                    <div><dt>{% trans "Running" %}</dt><dd>{{ section.running }}</dd></div>
+                </dl>
+                <dl class="escr-instance-ended">
+                    <div>
+                        <dt>{% trans "Last hour" %}</dt>
+                        <dd>
+                            <span class="escr-state escr-state--finished">{% icon "circle-check" 14 %}{% blocktrans with n=section.finished_1h %}{{ n }} finished{% endblocktrans %}</span>
+                            <span class="escr-state escr-state--failed">{% icon "circle-x" 14 %}{% blocktrans with n=section.crashed_1h %}{{ n }} crashed{% endblocktrans %}</span>
+                            <span class="escr-state escr-state--canceled">{% icon "ban" 14 %}{% blocktrans with n=section.canceled_1h %}{{ n }} canceled{% endblocktrans %}</span>
+                            <span class="escr-muted">{% trans "crash rate" %} {% widthratio section.crash_rate_1h 1 100 %}%</span>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>{% trans "Last 24 hours" %}</dt>
+                        <dd>
+                            <span class="escr-state escr-state--finished">{% icon "circle-check" 14 %}{% blocktrans with n=section.finished_24h %}{{ n }} finished{% endblocktrans %}</span>
+                            <span class="escr-state escr-state--failed">{% icon "circle-x" 14 %}{% blocktrans with n=section.crashed_24h %}{{ n }} crashed{% endblocktrans %}</span>
+                            <span class="escr-state escr-state--canceled">{% icon "ban" 14 %}{% blocktrans with n=section.canceled_24h %}{{ n }} canceled{% endblocktrans %}</span>
+                        </dd>
+                    </div>
+                </dl>
+            </div>
+            {% if section.stale %}
+            <p class="escr-tile-status" data-level="warning">{% icon "info" 14 %}{% blocktrans count n=section.stale %}{{ n }} stale task report, queued or running for too long: probably left behind by a worker that stopped{% plural %}{{ n }} stale task reports, queued or running for too long: probably left behind by a worker that stopped{% endblocktrans %}</p>
+            {% endif %}
+
+            {% if pending %}
+            <h3 class="escr-instance-h3">{% trans "Waiting and running, by task" %}</h3>
+            <table class="table escr-tasks-table">
+                <thead><tr>
+                    <th>{% trans "Task" %}</th><th>{% trans "Queue" %}</th><th>{% trans "State" %}</th>
+                    <th class="escr-num">{% trans "Queued" %}</th><th class="escr-num">{% trans "Oldest queued" %}</th>
+                    <th class="escr-num">{% trans "Running" %}</th><th class="escr-num">{% trans "Longest running" %}</th>
+                </tr></thead>
+                <tbody>
+                    {% for row in pending %}
+                    <tr>
+                        <td class="escr-tasks-label">{{ row.kind|default:"?" }} <span class="escr-muted">{{ row.method }}</span></td>
+                        <td>{{ row.queue }}</td>
+                        <td>{% status_level row.status %}</td>
+                        <td class="escr-num">{{ row.queued }}</td>
+                        <td class="escr-num">{% if row.oldest_queued_s is not None %}{{ row.oldest_queued_s|format_seconds }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                        <td class="escr-num">{{ row.running }}</td>
+                        <td class="escr-num">{% if row.longest_running_s is not None %}{{ row.longest_running_s|format_seconds }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            {% if crashes %}
+            <h3 class="escr-instance-h3">{% trans "Last crashes, 24 hours" %}</h3>
+            <table class="table escr-tasks-table">
+                <tbody>
+                    {% for crash in crashes %}
+                    <tr>
+                        <td class="escr-tasks-label"><a href="{% url 'admin:reporting_taskreport_change' crash.id %}">{{ crash.label }}</a>
+                            <span class="escr-tasks-sub">{{ crash.kind }}{% if crash.error %} · <span class="escr-instance-error">{{ crash.error }}</span>{% endif %}</span></td>
+                        <td class="escr-num"><time datetime="{{ crash.done_at|date:'c' }}">{{ crash.done_at|date:"M j, H:i" }}</time></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+            {% endif %}
+        </section>
+        {% endwith %}
+
+        {# ---- queues and workers ---- #}
+        {% with section=sections.celery %}
+        <section class="escr-tile escr-instance-wide" aria-labelledby="escr-status-celery">
+            <div class="escr-tile-head">
+                <h2 class="escr-tile-title" id="escr-status-celery"><span class="escr-tile-icon">{% icon "server" %}</span>{% trans "Queues and workers" %}</h2>
+                {% status_level section.status %}
+            </div>
+            {% if section.error %}
+            <p class="escr-tile-status" data-level="critical">{% icon "circle-x" 14 %}{{ section.error }}</p>
+            {% else %}
+            <div class="escr-instance-split">
+                <table class="table escr-tasks-table">
+                    <thead><tr>
+                        <th>{% trans "Queue" %}</th><th>{% trans "State" %}</th>
+                        <th class="escr-num">{% trans "Waiting" %}</th><th class="escr-num">{% trans "Running" %}</th><th class="escr-num">{% trans "Workers" %}</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for name, queue in section.queues.items %}
+                        <tr>
+                            <td class="escr-tasks-label">{{ name }}</td>
+                            <td>{% status_level queue.status %}</td>
+                            <td class="escr-num">{{ queue.waiting }}</td>
+                            <td class="escr-num">{{ queue.running }}</td>
+                            <td class="escr-num">{{ queue.workers }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% if section.workers %}
+                <table class="table escr-tasks-table">
+                    <thead><tr><th>{% trans "Worker" %}</th><th class="escr-num">{% trans "Running" %}</th></tr></thead>
+                    <tbody>
+                        {% for name, worker in section.workers.items %}
+                        <tr>
+                            <td class="escr-tasks-label">{{ name }}<span class="escr-tasks-sub">{{ worker.queues|join:", " }}</span></td>
+                            <td class="escr-num">{{ worker.running }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p class="escr-tile-status" data-level="critical">{% icon "circle-x" 14 %}{% trans "No worker answered." %}</p>
+                {% endif %}
+            </div>
+            {% endif %}
+        </section>
+        {% endwith %}
+    </div>
+</div>
+{% endblock %}

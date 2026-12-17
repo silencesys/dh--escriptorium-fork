@@ -53,22 +53,22 @@ html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group l
     border-radius: 6px !important;
     font-size: 13px;
 }
-html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group input:not(:checked) + :is(label, div > label) {
+html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group :is(input:not(:checked) + label, input:not(:checked) + div > label) {
     background-color: transparent;
     color: var(--text2);
     font-weight: 500;
 }
-html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group input:not(:checked) + :is(label, div > label):hover {
+html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group :is(input:not(:checked) + label, input:not(:checked) + div > label):hover {
     background-color: transparent;
     color: var(--text1);
 }
-html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group input:checked + :is(label, div > label) {
+html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group :is(input:checked + label, input:checked + div > label) {
     background-color: var(--background1);
     color: var(--primary);
     font-weight: 600;
     box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
-html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group input:focus-visible + :is(label, div > label) {
+html:has(#main.escr-vue-enabled) .escr-tag-filter .escr-segmented-button-group :is(input:focus-visible + label, input:focus-visible + div > label) {
     box-shadow: 0 0 0 2px var(--primary-focus);
 }
 /* "Tags", with select all / clear at the end of the line */

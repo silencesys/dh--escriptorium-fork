@@ -1,11 +1,19 @@
 <template>
     <div class="escr-monitoring">
-        <!-- filters on the left, applied as they change; the bulk action on the right -->
+        <!-- search, then filters, applied as they change; the bulk action last -->
         <div class="escr-monitoring-toolbar">
             <div
                 class="escr-monitoring-filters"
                 role="search"
             >
+                <SearchInput
+                    :value="query"
+                    :on-input="(value) => { query = value; search(); }"
+                    :on-clear="() => { query = ''; reload(); }"
+                    :on-enter="reload"
+                    label="Document name"
+                    placeholder="Search documents"
+                />
                 <div class="escr-monitoring-select">
                     <select
                         v-model="state"
@@ -45,21 +53,9 @@
                         </option>
                     </select>
                 </div>
-                <div class="escr-monitoring-search">
-                    <SearchIcon />
-                    <input
-                        v-model="query"
-                        type="search"
-                        placeholder="Search documents"
-                        aria-label="Document name"
-                        @input="search"
-                        @keyup.enter="reload"
-                    >
-                </div>
             </div>
             <EscrButton
                 color="outline-text"
-                size="small"
                 :label="cancelSelectedLabel"
                 :disabled="!selected.length"
                 :on-click="() => askToCancel(selectedDocuments)"
@@ -244,10 +240,11 @@
  * custom/tasks.css, which the new UI loads on Django pages.
  */
 import {
-    Ban, ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleX, LoaderCircle, Search,
+    Ban, ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleX, LoaderCircle,
 } from "lucide";
 import EscrButton from "../Button/Button.vue";
 import EscrModal from "../Modal/Modal.vue";
+import SearchInput from "../SearchInput/SearchInput.vue";
 import lucideIcon from "../Icons/Lucide/lucideIcon";
 import { WarningIcon } from "../Icons/Lucide/icons";
 
@@ -271,7 +268,7 @@ export default {
         BanIcon,
         ChevronLeftIcon: lucideIcon(ChevronLeft),
         ChevronRightIcon: lucideIcon(ChevronRight),
-        SearchIcon: lucideIcon(Search),
+        SearchInput,
         WarningIcon,
     },
     props: {

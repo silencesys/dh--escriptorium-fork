@@ -3,11 +3,13 @@ Upstream's URLs, with ours in front of them: our API under /api/custom/, and
 our versions of some of upstream's pages (same paths, so upstream's names and
 links still lead to them).
 """
+from django.contrib.admin.views.decorators import staff_member_required
 from django.urls import include, path
 
 from escriptorium.urls import urlpatterns as upstream_urlpatterns
 
-from .tasks.views import MyTasks, TaskDetail
+from .instance.views import Leaderboard, instance_status
+from .tasks.views import CancelWaiting, MyTasks, TaskDetail
 
 urlpatterns = [
     path('api/custom/', include('escr_custom.training.urls')),
@@ -15,6 +17,9 @@ urlpatterns = [
     path('api/custom/remote-training/', include('escr_custom.remote.urls')),
     path('quotas/', MyTasks.as_view()),
     path('quotas/<int:pk>/', TaskDetail.as_view()),
+    path('quotas/instance/', staff_member_required(Leaderboard.as_view())),
+    path('instance/status/', instance_status),
+    path('quotas/runpod/<int:pk>/cancel/', CancelWaiting.as_view(), name='remote-training-cancel'),
     path('', include('escr_custom.runs.urls')),
     *upstream_urlpatterns,
 ]

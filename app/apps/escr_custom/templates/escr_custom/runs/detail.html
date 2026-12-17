@@ -10,16 +10,18 @@ Styles: front/custom/tasks.css and training.css.
 {% block body %}
 <div class="escr-tasks escr-task escr-run">
     <a class="escr-task-back" href="{% url 'training-runs' %}">{% icon "arrow-left" 14 %}{% trans "Training runs" %}</a>
-    <h1>{{ training.name }}{% if siblings %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h1>
-    <p class="escr-task-state">
-        <span class="escr-state escr-state--{{ training.state.key }}">{% icon training.state.icon 16 %}{{ training.state.label }}</span>
-        <span class="escr-task-sep" aria-hidden="true">·</span>
-        <span>{{ training.kind_label }}{% if training.run.architecture %} · {{ training.run.architecture }}{% endif %}</span>
-        <span class="escr-task-sep" aria-hidden="true">·</span>
-        <span>{% if training.remote %}{% icon "cloud" 14 %}{% else %}{% icon "server" 14 %}{% endif %} {{ training.where }}</span>
-        <span class="escr-task-sep" aria-hidden="true">·</span>
-        <time datetime="{{ training.run.started_at|date:'c' }}">{{ training.run.started_at|date:"M j, H:i" }}</time>
-    </p>
+    <header class="escr-page-head">
+        <h1>{{ training.name }}{% if siblings %} <span class="escr-muted">{% blocktrans with part=training.run.part %}part {{ part }}{% endblocktrans %}</span>{% endif %}</h1>
+        <p class="escr-page-sub escr-task-state">
+            <span class="escr-state escr-state--{{ training.state.key }}">{% icon training.state.icon 16 %}{{ training.state.label }}</span>
+            <span class="escr-task-sep" aria-hidden="true">·</span>
+            <span>{{ training.kind_label }}{% if training.run.architecture %} · {{ training.run.architecture }}{% endif %}</span>
+            <span class="escr-task-sep" aria-hidden="true">·</span>
+            <span>{% if training.remote %}{% icon "cloud" 14 %}{% else %}{% icon "server" 14 %}{% endif %} {{ training.where }}</span>
+            <span class="escr-task-sep" aria-hidden="true">·</span>
+            <time datetime="{{ training.run.started_at|date:'c' }}">{{ training.run.started_at|date:"M j, H:i" }}</time>
+        </p>
+    </header>
     {% if siblings %}
     <p class="escr-run-parts">{% trans "This training made its model in parts:" %}
         {% for other in siblings %}<a href="{% url 'training-run' other.pk %}">{% blocktrans with part=other.part %}part {{ part }}{% endblocktrans %}</a>{% if not forloop.last %}, {% endif %}{% endfor %}

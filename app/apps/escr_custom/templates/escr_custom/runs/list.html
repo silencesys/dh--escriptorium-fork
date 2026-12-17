@@ -9,16 +9,16 @@ training.css.
 
 {% block body %}
 <div class="escr-tasks escr-runs" data-escr-live="runs" data-active="{{ active|yesno:'true,false' }}">
-    <div class="escr-runs-head">
+    <header class="escr-page-head">
         <h1>{% trans "Training runs" %}</h1>
-        <div class="escr-runs-actions">
+        <div class="escr-page-actions">
             {% if can_see_everyone %}
             <a class="btn btn-secondary" href="?{% if not everyone %}all=1{% endif %}">{% if everyone %}{% trans "Only mine" %}{% else %}{% trans "Everyone's" %}{% endif %}</a>
             {% endif %}
             <a class="btn btn-primary" href="{% url 'training' %}">{% trans "Train a model" %}</a>
         </div>
-    </div>
-    <p class="escr-tasks-note">{% icon "info" 14 %}{% trans "Each training's accuracy and loss, epoch by epoch, on this server or on a rented GPU. Trainings started before this page existed aren't listed." %}</p>
+        <p class="escr-page-sub">{% trans "Each training's accuracy and loss, epoch by epoch, on this server or on a rented GPU. Trainings started before this page existed aren't listed." %}</p>
+    </header>
 
     <section class="escr-tasks-list" aria-label="{% trans 'Training runs' %}">
         <table class="table escr-tasks-table escr-runs-table">

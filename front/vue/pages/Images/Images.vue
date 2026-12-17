@@ -9,15 +9,10 @@
         <template #page-content>
             <div class="escr-container">
                 <!-- header with metadata and import button -->
-                <div class="escr-images-header">
-                    <h1 class="escr-images-title">
-                        Images
-                        <span
-                            v-if="!loading.document && partsCount"
-                            class="escr-count"
-                        >{{ partsCount.toLocaleString() }}</span>
-                    </h1>
+                <header class="escr-page-head">
+                    <h1>Images</h1>
                     <VDropdown
+                        class="escr-page-actions"
                         placement="bottom-end"
                         :triggers="['hover']"
                         theme="escr-tooltip-small"
@@ -38,26 +33,25 @@
                             </span>
                         </template>
                     </VDropdown>
-                </div>
+                    <p
+                        v-if="!loading.document && partsCount"
+                        class="escr-page-sub"
+                    >
+                        {{ partsCountLabel }}
+                    </p>
+                </header>
 
                 <!-- toolbar with searching, selecting -->
                 <div class="escr-images-toolbar">
                     <div class="escr-toolbar-left">
-                        <TextField
+                        <SearchInput
                             :disabled="(loading && loading.images) || !parts.length"
-                            :on-input="onSearch"
-                            :on-keydown="onSearchKeydown"
-                            :label-visible="false"
                             :value="textFilterValue"
-                            class="search-text-field"
+                            :on-input="(value) => textFilterValue = value"
+                            :on-clear="onClearSearch"
+                            :on-enter="onSubmitSearch"
                             label="Search to filter images by element name"
                             placeholder="Search element name"
-                        />
-                        <EscrButton
-                            color="outline-text"
-                            label="Search"
-                            :disabled="(loading && loading.images) || !parts.length"
-                            :on-click="onSubmitSearch"
                         />
                         <div
                             v-if="importProgress"
@@ -315,7 +309,7 @@
                             <HiddenImagesIndicator
                                 :filtered-parts="filteredParts"
                                 :hidden-selected-count="hiddenSelectedCount"
-                                :on-clear-text-filter="() => textFilter = ''"
+                                :on-clear-text-filter="onClearSearch"
                             />
                         </li>
                     </ul>
@@ -364,7 +358,7 @@
                         dir="ltr"
                         :filtered-parts="filteredParts"
                         :hidden-selected-count="hiddenSelectedCount"
-                        :on-clear-text-filter="() => textFilter = ''"
+                        :on-clear-text-filter="onClearSearch"
                     />
                     <EscrButton
                         v-if="nextPage"
@@ -564,6 +558,7 @@ import MoveImageIcon from "../../components/Icons/MoveImageIcon/MoveImageIcon.vu
 import MoveImagesModal from "../../components/MoveImagesModal/MoveImagesModal.vue";
 import MoveToBottomIcon from "../../components/Icons/MoveToBottomIcon/MoveToBottomIcon.vue";
 import MoveToTopIcon from "../../components/Icons/MoveToTopIcon/MoveToTopIcon.vue";
+import SearchInput from "../../components/SearchInput/SearchInput.vue";
 import SearchPanel from "../../components/SearchPanel/SearchPanel.vue";
 import SegmentIcon from "../../components/Icons/SegmentIcon/SegmentIcon.vue";
 import SegmentModal from "../../components/SegmentModal/SegmentModal.vue";
@@ -621,6 +616,7 @@ export default {
         PeopleIcon,
         // eslint-disable-next-line vue/no-unused-components
         SearchIcon,
+        SearchInput,
         // eslint-disable-next-line vue/no-unused-components
         SearchPanel,
         SegmentIcon,
@@ -729,6 +725,13 @@ export default {
                 ...docBreadcrumbs,
                 { title: "Images" },
             ];
+        },
+        /**
+         * The count under the title, e.g. "1,204 images".
+         */
+        partsCountLabel() {
+            const noun = this.partsCount === 1 ? "image" : "images";
+            return `${this.partsCount.toLocaleString()} ${noun}`;
         },
         /**
          * Parts (title) filtered by search query
@@ -1041,16 +1044,11 @@ export default {
             }
         },
         /**
-         * Handle search to filter
+         * Empty the search field and show every image again
          */
-        onSearch(e) {
-            this.textFilterValue = e.target.value;
-        },
-        /**
-         * Handle pressing enter in the search filter
-         */
-        async onSearchKeydown(e) {
-            if (e.key === "Enter") await this.onSubmitSearch();
+        onClearSearch() {
+            this.textFilterValue = "";
+            this.textFilter = "";
         },
         /**
          * Handle submitting search filter

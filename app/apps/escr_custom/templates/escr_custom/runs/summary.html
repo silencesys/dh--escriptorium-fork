@@ -1,11 +1,12 @@
 {% load i18n l10n timedelta escr_ui %}
 {% comment %}
 A run's facts and curves: on its own page (detail.html) and on its task's page.
-Takes `training` (escr_custom.runs.display.run_display). Refreshed in place while
-it trains (escr_custom/tasks/live.html).
+Takes `training` (escr_custom.runs.display.run_display), and `in_task` on a task's
+page, which shows the failure in its messages. Refreshed in place while it trains
+(escr_custom/tasks/live.html).
 {% endcomment %}
 <div class="escr-run-body" data-escr-live="run-{{ training.run.pk }}" data-active="{{ training.active|yesno:'true,false' }}">
-    {% if training.run.message and training.status == "failed" %}
+    {% if training.run.message and training.status == "failed" and not in_task %}
     <p class="escr-task-rental-note" data-level="critical">{% icon "circle-x" 14 %}{{ training.run.message|truncatechars:400 }}</p>
     {% endif %}
     <dl class="escr-task-facts escr-run-facts">
@@ -51,6 +52,9 @@ it trains (escr_custom/tasks/live.html).
         {% endif %}
     </dl>
 
+    {% if not training.epochs and not training.active %}
+    <p class="escr-run-none">{% trans "It stopped before its first epoch: nothing to draw." %}</p>
+    {% else %}
     <div class="escr-run-charts">
         {% trans "Nothing to draw yet: it comes after the first epoch." as accuracy_empty %}
         {% if training.lower_is_better %}{% trans "Lower is better; training pulling away from validation means overfitting" as accuracy_hint %}{% else %}{% trans "On the validation set, higher is better" as accuracy_hint %}{% endif %}
@@ -58,4 +62,5 @@ it trains (escr_custom/tasks/live.html).
         {% trans "Loss" as loss_title %}{% trans "No loss reported: trainings record it from now on." as loss_empty %}{% trans "What the model minimises while it learns" as loss_hint %}
         {% include "escr_custom/runs/chart.html" with chart=training.loss_chart title=loss_title hint=loss_hint icon="trending-down" id="escr-run-loss" empty=loss_empty %}
     </div>
+    {% endif %}
 </div>

@@ -96,30 +96,14 @@ jobs:
             -e REDIS_HOST=localhost -e SECRET_KEY=ci \
             --entrypoint python escriptorium:ci manage.py test escr_custom --noinput -v 2
 
-      # before the pod image: its build reads the cache of the last one
-      - name: Log in to the registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       # the GPU pod's image (deploy/pod): this build's kraken and friends, a
       # PyTorch most RunPod hosts can run. Built with the docker driver, which
-      # sees the image just loaded; from the last pod image's cache (inline in
-      # it), so its PyTorch layers stay the same ones hosts already have.
+      # sees the image just loaded.
       - name: Build the pod image
         run: |
-          branch="${GITHUB_REF_NAME//\//-}"
           docker buildx build --builder default --load -f deploy/pod/Dockerfile \
-            --build-arg SERVER_IMAGE=escriptorium:ci \
-            --cache-from "type=registry,ref=${{ steps.names.outputs.image }}:pod-latest" \
-            --cache-from "type=registry,ref=${{ steps.names.outputs.image }}:pod-${branch}" \
-            --cache-to type=inline \
-            -t escriptorium-pod:ci .
+            --build-arg SERVER_IMAGE=escriptorium:ci -t escriptorium-pod:ci .
           docker image ls escriptorium-pod:ci
-          docker history --format '{{.Size}}\t{{.CreatedBy}}' escriptorium-pod:ci | cut -c1-120 | head -12
 
       # what the pod runs imports, and the packages its pickles need are the server's
       - name: Check the pod image
@@ -144,6 +128,14 @@ jobs:
             docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
           ESCR_IMAGE=${{ steps.names.outputs.image }}:latest COMPOSE_PROFILES=remote-training \
             docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
+
+      - name: Log in to the registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # the same build again, from the cache, now pushed under its tags
       - name: Push

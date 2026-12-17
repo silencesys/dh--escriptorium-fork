@@ -31,7 +31,7 @@ test("the quotas leaderboard lists, searches and sorts the users", async ({ page
     expect(await usernames()).toEqual([...sorted].reverse());
 
     await page.getByRole("searchbox", { name: "Search users" }).fill(seed.users.owner);
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("searchbox", { name: "Search users" }).press("Enter");
     expect(await usernames()).toEqual([seed.users.owner]);
 });
 

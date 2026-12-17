@@ -7,6 +7,7 @@ remote-training-reaper service (`manage.py remote_training_reaper --loop 120`).
   past its deadline, fails: its pod is terminated, its token revoked, its
   model no longer marked as training, and its owner told.
 - A queued training whose task was canceled before it started is canceled.
+- A waiting training whose user's turn has come is sent (remote/turns.py).
 - Every pod in the account named like ours (RUNPOD_POD_PREFIX) that no
   running training of this server owns is terminated, once it is a few minutes
   old (a pod is named before its training records it).
@@ -23,6 +24,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from . import turns
 from .models import RemoteTrainingJob as Job
 from .runpod import RunPod, RunPodError
 
@@ -63,6 +65,7 @@ def end(job, status, message, client, now):
         except Exception:
             logger.exception('Reaper: could not notify user %s', job.user_id)
     logger.warning('Reaper: remote training %s %s: %s', job.pk, status, message)
+    turns.try_send_next(job.user_id)
 
 
 def reap(client=None, now=None):
@@ -78,6 +81,8 @@ def reap(client=None, now=None):
             logger.error('Reaper: %s', e)
 
     for job in Job.objects.exclude(status__in=Job.FINAL).select_related('user'):
+        if job.status == Job.WAITING:
+            continue  # its turn comes below
         if job.status == Job.QUEUED:
             report = TaskReport.objects.filter(task_id=job.task_id).first() if job.task_id else None
             if report and report.workflow_state in TASK_FINAL_STATES:
@@ -96,6 +101,9 @@ def reap(client=None, now=None):
             end(job, Job.FAILED, f'The training reached its time limit of '
                                  f'{settings.REMOTE_TRAINING_MAX_HOURS:g} hours.', client, now)
             done.append(f'job {job.pk} failed (deadline)')
+
+    # waiting trainings whose turn came while no one sent them
+    done += [f'job {pk} sent (its turn)' for pk in turns.send_all()]
 
     # ended trainings whose pod could not be terminated at the time
     if client:

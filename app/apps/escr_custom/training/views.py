@@ -12,6 +12,7 @@ import inspect
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
+from escr_custom.remote import turns
 from escr_custom.remote.models import RemoteTrainingJob
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
@@ -36,8 +37,6 @@ from .options import (
     kraken_defaults,
     max_batch_size,
 )
-
-REMOTE_QUEUE = 'remote-gpu'
 
 JOBS = {
     RECOGNITION: (CollectionRecognizeSerializer, 'train_from_collection'),
@@ -154,13 +153,6 @@ class CollectionTrainingView(APIView):
             if not remote_offered():
                 return Response({'target': ['Training on RunPod is not set up on this server.']},
                                 status=status.HTTP_400_BAD_REQUEST)
-            active = (RemoteTrainingJob.objects.filter(user=request.user)
-                      .exclude(status__in=RemoteTrainingJob.FINAL).count())
-            if active >= settings.REMOTE_TRAINING_PER_USER:
-                return Response({'target': [
-                    f'You already have {active} training(s) on RunPod: wait for '
-                    f'{"it" if active == 1 else "them"} to end.']},
-                    status=status.HTTP_429_TOO_MANY_REQUESTS)
 
         serializer_class, task_name = JOBS[self.job]
         serializer = serializer_class(data=data, context={'request': request, 'collection': collection})
@@ -173,17 +165,14 @@ class CollectionTrainingView(APIView):
             'user_pk': request.user.pk,
             hooks.OPTIONS_KWARG: options.validated_data,
         }
-        task = getattr(tasks, task_name)
         if target == 'runpod':
-            job = RemoteTrainingJob.objects.create(user=request.user, model=serializer.model)
-            kwargs[hooks.REMOTE_KWARG] = {'job': job.pk}
-            try:
-                result = task.apply_async(kwargs=kwargs, queue=REMOTE_QUEUE)
-            except Exception:
-                job.delete()  # nothing was queued: it mustn't count against the user
-                raise
-            RemoteTrainingJob.objects.filter(pk=job.pk).update(task_id=result.id)
-        else:
-            task.delay(**kwargs)
+            # it waits its user's turn (remote/turns.py), sent now if it is theirs
+            job = RemoteTrainingJob.objects.create(user=request.user, model=serializer.model,
+                                                   status=RemoteTrainingJob.WAITING)
+            turns.hold(job, task_name, {**kwargs, hooks.REMOTE_KWARG: {'job': job.pk}})
+            waiting = job.pk not in turns.try_send_next(request.user.pk)
+            return Response({'status': 'training waiting' if waiting else 'training queued',
+                             'waiting': waiting, 'model_id': serializer.model.pk, 'target': target})
+        getattr(tasks, task_name).delay(**kwargs)
         return Response({'status': 'training queued', 'model_id': serializer.model.pk,
                          'target': target})

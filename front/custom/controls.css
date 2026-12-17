@@ -43,9 +43,15 @@ html:has(#main.escr-vue-enabled) .escr-button--round:not(#escr-editor *) {
     border-radius: 50%;
 }
 
-/* ---- search input ---- */
+/* ---- search input: the one search box of the new UI (Vue's SearchInput,
+   and the same markup on Django pages), 32px high, 240px wide, the search
+   glyph inside, a clear button once there is text. It sits in the page
+   heading's row, on the right, before the filters and actions. ---- */
 html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) {
     position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
 }
 /* a search glyph inside the field, in the placeholder's colour */
 html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *)::before {
@@ -53,6 +59,7 @@ html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *)::before 
     position: absolute;
     left: 10px;
     top: 50%;
+    z-index: 1;
     width: 14px;
     height: 14px;
     transform: translateY(-50%);
@@ -63,15 +70,24 @@ html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *)::before 
 }
 html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-field {
     box-sizing: border-box;
-    width: 220px;
+    width: 240px;
     height: 32px;
-    padding: 0 28px 0 30px;
+    margin: 0;
+    padding: 0 30px 0 32px;
     border: 1px solid var(--divider);
     border-radius: 8px;
     background-color: var(--background1);
     color: var(--text1);
     font-size: 13px;
     line-height: 30px;
+    -webkit-appearance: none;
+    appearance: none;
+    outline: none;
+}
+html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-field::-webkit-search-cancel-button,
+html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-field::-webkit-search-decoration {
+    -webkit-appearance: none;
+    display: none;
 }
 html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-field:hover {
     border-color: var(--background2-darker);
@@ -84,14 +100,30 @@ html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-se
     color: var(--text3);
 }
 html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-clear {
+    position: absolute;
+    top: 50%;
     right: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 20px;
     height: 20px;
+    padding: 0;
+    border: none;
     border-radius: 6px;
-    font-size: 16px;
+    background: none;
+    color: var(--text2);
+    transform: translateY(-50%);
 }
 html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-clear:hover {
     background-color: var(--nav-hover);
+    color: var(--text1);
+    text-decoration: none;
+}
+html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-clear .escr-icon,
+html:has(#main.escr-vue-enabled) .escr-search-input:not(#escr-editor *) .escr-search-input-clear svg {
+    width: 14px;
+    height: 14px;
 }
 
 /* ---- filter set: search, filter buttons; the "Filter by:" label is for screen readers ---- */
@@ -346,9 +378,22 @@ html:has(#main.escr-vue-enabled) :is(.escr-toggle-button--active-secondary, .esc
     color: var(--primary);
     fill: var(--primary);
 }
-html:has(#main.escr-vue-enabled) .escr-segmented-button-group--secondary:not(.escr-view-switch) input:checked + :is(label, div > label),
-html:has(#main.escr-vue-enabled) .escr-segmented-button-group--secondary:not(.escr-view-switch) input:checked + :is(label, div > label):is(:hover, :active) {
+html:has(#main.escr-vue-enabled) .escr-segmented-button-group--secondary:not(.escr-view-switch) :is(input:checked + label, input:checked + div > label),
+html:has(#main.escr-vue-enabled) .escr-segmented-button-group--secondary:not(.escr-view-switch) :is(input:checked + label, input:checked + div > label):is(:hover, :active) {
     background-color: var(--selected-background);
     color: var(--primary);
     fill: var(--primary);
+}
+/* the spinner upstream draws in graphite (the training browser's) */
+html:has(#main.escr-vue-enabled) .escr-spinner--secondary {
+    border-color: var(--primary);
+    border-right-color: transparent;
+}
+/* Django pages' plain links: the accent, not upstream's graphite; :where()
+   keeps this under every link our pages style on purpose */
+html:has(#main.escr-vue-enabled) :where(main:not(:has(.escr-page)) a:not(.btn)) {
+    color: var(--primary);
+}
+html:has(#main.escr-vue-enabled) :where(main:not(:has(.escr-page)) a:not(.btn)):hover {
+    color: var(--primary-dark);
 }

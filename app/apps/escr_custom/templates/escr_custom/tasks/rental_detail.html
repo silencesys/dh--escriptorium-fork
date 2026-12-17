@@ -1,13 +1,12 @@
 {% load i18n l10n timedelta escr_ui %}
 {% comment %}
 A task's page: what its training on RunPod costs (escr_custom.tasks.views.rental_display);
-its progress is the training section's. Refreshed in place while it runs (live.html).
+its progress is the training section's, why it failed the task's messages. Refreshed in place while it runs (live.html).
 {% endcomment %}
 <section class="escr-task-rental" aria-labelledby="escr-task-rental-title"
          data-escr-live="rental" data-active="{{ rental.active|yesno:'true,false' }}">
     <h2 id="escr-task-rental-title">{% icon "cloud" 16 %}{% trans "On a rented GPU (RunPod)" %}</h2>
     {% if rental.note %}<p class="escr-task-rental-note">{% icon "info" 14 %}{{ rental.note }}</p>{% endif %}
-    {% if rental.error %}<p class="escr-task-rental-note" data-level="critical">{% icon "circle-x" 14 %}{{ rental.error }}</p>{% endif %}
     <dl class="escr-task-facts">
         <div class="escr-task-fact">
             <dt>{% trans "GPU" %}</dt>

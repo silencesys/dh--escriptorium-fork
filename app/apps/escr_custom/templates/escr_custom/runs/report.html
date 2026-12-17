@@ -34,10 +34,12 @@ page and on the run page of a training without a task report.
 {% if training.settings %}
 <section class="escr-run-settings" aria-labelledby="escr-run-settings-{{ training.run.pk }}">
     <h2 id="escr-run-settings-{{ training.run.pk }}">{% icon "sliders-horizontal" 16 %}{% trans "Settings" %}</h2>
-    <dl>
-        {% for label, value in training.settings %}
-        <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
-        {% endfor %}
-    </dl>
+    <div class="escr-run-settings-card">
+        <dl>
+            {% for label, value in training.settings %}
+            <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+            {% endfor %}
+        </dl>
+    </div>
 </section>
 {% endif %}

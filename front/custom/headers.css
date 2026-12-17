@@ -1,0 +1,122 @@
+/*
+ * Page headers: one layout on every page. The title on the left; on the
+ * right, in this order, the search, filters, secondary buttons (the neutral
+ * outline) and the primary action last, all 32px high. Under the title an
+ * optional muted line (a count, what the page shows), then the page's tabs on
+ * a row of their own. The content starts 24px below.
+ * Our Django templates use this markup; Vue and upstream pages map their own
+ * headers onto the same measures (lists.css, models.css, tasks.css, the
+ * Images and Model training pages).
+ */
+html:has(#main.escr-vue-enabled) {
+    --page-head-gap: 24px;
+}
+html:has(#main.escr-vue-enabled) .escr-page-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 16px;
+    margin: 0 0 var(--page-head-gap);
+}
+/* in a page that spaces its blocks by 16px already */
+html:has(#main.escr-vue-enabled) .escr-tasks > .escr-page-head {
+    margin-bottom: calc(var(--page-head-gap) - 16px);
+}
+html:has(#main.escr-vue-enabled) #main .escr-page-head > h1 {
+    grid-row: 1;
+    grid-column: 1;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+html:has(#main.escr-vue-enabled) .escr-page-head > * {
+    grid-column: 1 / -1;
+}
+html:has(#main.escr-vue-enabled) #main .escr-page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    grid-row: 1;
+    grid-column: 2;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-page-sub {
+    margin: 0;
+    color: var(--text3);
+    font-size: 13px;
+    line-height: 20px;
+}
+html:has(#main.escr-vue-enabled) .escr-page-head > .escr-tabs {
+    justify-self: start;
+    margin-top: 12px;
+}
+
+/* upstream Django pages whose title stands alone */
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled > h1 {
+    margin-bottom: var(--page-head-gap);
+}
+
+/* Profile's sections: the tabs' track, the current one raised (Tabs.css) */
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(#v-pills-tab) > h1 {
+    margin-bottom: 12px;
+}
+/* the sections flat on the page, as Teams (sharing.css), not in upstream's card */
+html:has(#main.escr-vue-enabled) #main.escr-vue-enabled:has(#v-pills-tab) > .container {
+    max-width: 720px;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+}
+html:has(#main.escr-vue-enabled) #main #v-pills-tabContent {
+    padding: 0;
+}
+html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills {
+    display: inline-flex;
+    gap: 2px;
+    margin-bottom: var(--page-head-gap);
+    padding: 2px;
+    border-radius: 8px;
+    background-color: var(--nav-hover);
+}
+html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text2);
+    font-size: 13px;
+    font-weight: 500;
+}
+html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link:hover {
+    color: var(--text1);
+    text-decoration: none;
+}
+html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link.active {
+    background-color: var(--background1);
+    color: var(--text1);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+html:has(#main.escr-vue-enabled) #main #v-pills-tab.nav-pills .nav-link:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--primary-focus);
+}
+
+/* an icon-only menu among a header's buttons: as tall as they are, in the
+   same neutral outline (a project's ⋮ beside Share and Edit) */
+html:has(#main.escr-vue-enabled) .escr-detail-actions .escr-button--round:not(#escr-editor *) {
+    min-width: 32px;
+    min-height: 32px;
+    border: 1px solid var(--divider);
+    border-radius: 8px;
+    background-color: var(--background1);
+}
+html:has(#main.escr-vue-enabled) .escr-detail-actions .escr-button--round:not(#escr-editor *):hover {
+    border-color: var(--background2-darker);
+}

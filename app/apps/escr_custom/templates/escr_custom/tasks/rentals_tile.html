@@ -43,7 +43,13 @@ Refreshed in place while one runs (live.html).
                 {% endif %}
             </span>
             <span class="escr-rental-score">{% if rental.best is not None %}{{ rental.best }}% <span class="escr-muted">{{ rental.score_label }}</span>{% else %}<span class="escr-muted">—</span>{% endif %}</span>
+            {% if rental.waiting %}
+            <form class="escr-rental-cost" method="post" action="{% url 'remote-training-cancel' rental.job.pk %}">
+                {% csrf_token %}<button type="submit" class="escr-rental-cancel">{% trans "Cancel" %}</button>
+            </form>
+            {% else %}
             <span class="escr-rental-cost">{% if rental.cost is not None %}${{ rental.cost|floatformat:2 }}{% else %}<span class="escr-muted">—</span>{% endif %}</span>
+            {% endif %}
         </li>
         {% endfor %}
     </ul>

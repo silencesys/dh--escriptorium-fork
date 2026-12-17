@@ -1,0 +1,9 @@
+{% load i18n l10n escr_ui %}{% comment %}
+A user's use of one quota, in a leaderboard cell: quota (instance.views.quota),
+size (disk: bytes, else minutes), total (the minutes of all time).
+{% endcomment %}<span class="escr-quota"{% if quota.level %} data-level="{{ quota.level }}"{% endif %}>
+    <span class="escr-quota-value">{% if quota.level == "critical" %}{% icon "circle-x" 14 %}{% elif quota.level == "warning" %}{% icon "triangle-exclamation-point" 14 %}{% endif %}{% if size %}{{ quota.used|filesizeformat }}{% else %}{{ quota.used|minutes }}<span class="escr-muted"> {% trans "min" %}</span>{% endif %}{% if quota.limit is not None %}<span class="escr-muted"> / {% if size %}{{ quota.limit|filesizeformat }}{% else %}{{ quota.limit }}{% endif %}</span>{% endif %}</span>
+    {% if quota.limit is not None %}<span class="escr-meter" data-level="{{ quota.level }}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ quota.percentage|unlocalize }}"
+          aria-label="{% blocktrans with used=quota.percentage %}{{ used }}% of the limit{% endblocktrans %}"><span class="escr-meter-fill" style="width: {{ quota.percentage|unlocalize }}%"></span></span>{% endif %}
+    {% if total is not None %}<span class="escr-quota-total">{% blocktrans with total=total|minutes %}{{ total }} min in all{% endblocktrans %}</span>{% endif %}
+</span>
