@@ -420,15 +420,63 @@ html:has(#main.escr-vue-enabled) #trans-modal.escr-line-modal .modal-content {
     box-shadow: 0 24px 64px rgb(0 0 0 / 24%);
 }
 html:has(#main.escr-vue-enabled) #trans-modal .escr-line-modal-header {
-    gap: 2px;
+    gap: 4px;
     padding: 12px 12px 12px 24px;
     border-bottom: 1px solid var(--divider);
+}
+/* the header's tools spaced as the editor's toolbars: controls 4px apart, 8px
+   on each side of a group's separator; tooltip wrappers keep no baseline gap */
+html:has(#main.escr-vue-enabled) #trans-modal .escr-line-modal-header .new-section.with-separator {
+    gap: 4px;
+    margin-left: 4px; /* + the 4px gap */
+}
+html:has(#main.escr-vue-enabled) #trans-modal .escr-line-modal-header .new-section.with-separator::before {
+    height: 16px;
+    margin-right: 4px; /* + the gap: 8px on each side of the separator */
+    padding-left: 0;
+    border-left-color: var(--divider);
+}
+html:has(#main.escr-vue-enabled) #trans-modal .escr-line-modal-header .v-popper {
+    display: flex;
 }
 html:has(#main.escr-vue-enabled) #trans-modal .escr-line-modal-header h2 {
     margin-right: 16px;
     font-size: 18px;
     font-weight: 600;
 }
+/*
+ * Editing the line's baseline in the popup (upstream's overlay): drawn as the
+ * segmenter draws a selected line (baseline.editor.js: BASELINE_* and MASK_*):
+ * an indigo baseline with square handles tinted inside, solid while dragged,
+ * over the mask's light blue outline. The cut box in the alert colour.
+ * CSS wins over the overlay's own fill and stroke attributes.
+ */
+html:has(#main.escr-vue-enabled) #trans-modal .baseline-editor-overlay .baseline-mask {
+    fill: rgb(147 197 253 / 12%);
+    stroke: #93c5fd;
+    stroke-width: 1.5px;
+}
+html:has(#main.escr-vue-enabled) #trans-modal .baseline-editor-overlay .baseline-line {
+    stroke: #4338ca;
+    stroke-width: 2px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+html:has(#main.escr-vue-enabled) #trans-modal .baseline-editor-overlay .baseline-point {
+    fill: #a5b4fc;
+    stroke: #3730a3;
+    stroke-width: 1.5px;
+}
+html:has(#main.escr-vue-enabled) #trans-modal .baseline-editor-overlay .baseline-point.dragging {
+    fill: #3730a3;
+}
+html:has(#main.escr-vue-enabled) #trans-modal .baseline-editor-overlay .baseline-cut-box {
+    fill: color-mix(in srgb, var(--alert) 10%, transparent);
+    stroke: var(--alert);
+    stroke-width: 1.5px;
+    stroke-dasharray: 4 3;
+}
+
 html:has(#main.escr-vue-enabled) #trans-modal.escr-line-modal .modal-body {
     padding: 20px 24px 24px;
 }

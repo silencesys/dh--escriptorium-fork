@@ -107,41 +107,71 @@
                         </template>
                     </EscrButton>
                     <div class="new-section with-separator">
-                        <ToggleButton
-                            class="escr-vk-toggle"
-                            size="small"
-                            aria-label="Virtual keyboard"
-                            :checked="isVKEnabled"
-                            :on-change="toggleVK"
+                        <VDropdown
+                            theme="escr-tooltip-small"
+                            placement="bottom"
+                            :distance="8"
+                            :triggers="['hover']"
                         >
-                            <template #button-icon>
-                                <KeyboardIcon />
+                            <ToggleButton
+                                class="escr-vk-toggle"
+                                size="small"
+                                aria-label="Virtual keyboard"
+                                :checked="isVKEnabled"
+                                :on-change="toggleVK"
+                            >
+                                <template #button-icon>
+                                    <KeyboardIcon />
+                                </template>
+                            </ToggleButton>
+                            <template #popper>
+                                Virtual keyboard
                             </template>
-                        </ToggleButton>
-                        <ToggleButton
-                            class="escr-baseline-toggle"
-                            size="small"
-                            aria-label="Edit baseline"
-                            :disabled="!line.baseline"
-                            :checked="isBaselineEditEnabled"
-                            :on-change="toggleBaselineEdit"
+                        </VDropdown>
+                        <VDropdown
+                            theme="escr-tooltip-small"
+                            placement="bottom"
+                            :distance="8"
+                            :triggers="['hover']"
                         >
-                            <template #button-icon>
-                                <PencilIcon />
+                            <ToggleButton
+                                class="escr-baseline-toggle"
+                                size="small"
+                                aria-label="Edit baseline"
+                                :disabled="!line.baseline"
+                                :checked="isBaselineEditEnabled"
+                                :on-change="toggleBaselineEdit"
+                            >
+                                <template #button-icon>
+                                    <PencilIcon />
+                                </template>
+                            </ToggleButton>
+                            <template #popper>
+                                Edit baseline: drag its points
                             </template>
-                        </ToggleButton>
-                        <ToggleButton
-                            class="escr-cut-toggle"
-                            size="small"
-                            aria-label="Cut baseline"
-                            :disabled="!isBaselineEditEnabled || !line.baseline"
-                            :checked="isCutMode"
-                            :on-change="toggleCutMode"
+                        </VDropdown>
+                        <VDropdown
+                            theme="escr-tooltip-small"
+                            placement="bottom"
+                            :distance="8"
+                            :triggers="['hover']"
                         >
-                            <template #button-icon>
-                                <ScissorsIcon />
+                            <ToggleButton
+                                class="escr-cut-toggle"
+                                size="small"
+                                aria-label="Cut baseline"
+                                :disabled="!isBaselineEditEnabled || !line.baseline"
+                                :checked="isCutMode"
+                                :on-change="toggleCutMode"
+                            >
+                                <template #button-icon>
+                                    <ScissorsIcon />
+                                </template>
+                            </ToggleButton>
+                            <template #popper>
+                                Cut baseline: drag a box across it
                             </template>
-                        </ToggleButton>
+                        </VDropdown>
                     </div>
                     <div class="new-section with-separator escr-line-zoom-tools">
                         <VDropdown
@@ -248,6 +278,7 @@
                                 <g :transform="baselineOverlayTransform">
                                     <polygon
                                         v-if="line.mask"
+                                        class="baseline-mask"
                                         :points="pointsToString(line.mask)"
                                         fill="none"
                                         stroke="yellow"
@@ -255,19 +286,21 @@
                                         vector-effect="non-scaling-stroke"
                                     />
                                     <polyline
+                                        class="baseline-line"
                                         :points="pointsToString(activeBaseline)"
                                         fill="none"
                                         stroke="blue"
                                         stroke-width="2"
                                         vector-effect="non-scaling-stroke"
                                     />
-                                    <circle
+                                    <rect
                                         v-for="(pt, idx) in activeBaseline"
                                         v-show="!isCutMode"
                                         :key="'bl-pt-' + idx"
-                                        :cx="pt[0]"
-                                        :cy="pt[1]"
-                                        :r="pointRadius"
+                                        :x="pt[0] - pointRadius"
+                                        :y="pt[1] - pointRadius"
+                                        :width="pointRadius * 2"
+                                        :height="pointRadius * 2"
                                         fill="blue"
                                         stroke="white"
                                         stroke-width="2"
@@ -278,6 +311,7 @@
                                     <!-- selection rectangle while dragging in cut mode -->
                                     <rect
                                         v-if="cutRect"
+                                        class="baseline-cut-box"
                                         :x="cutRect.x"
                                         :y="cutRect.y"
                                         :width="cutRect.width"
@@ -557,24 +591,41 @@
 <script>
 import { mapActions, mapState } from "vuex";
 import { fitKeyboardOnFocus } from "./VirtualKeyboard/fitKeyboard";
-import ArrowCircleLeftIcon from "./Icons/ArrowCircleLeftIcon/ArrowCircleLeftIcon.vue";
-import ArrowCircleRightIcon from "./Icons/ArrowCircleRightIcon/ArrowCircleRightIcon.vue";
+import {
+    ChevronLeft,
+    ChevronRight,
+    FoldVertical,
+    Keyboard,
+    Maximize,
+    Scissors,
+    Spline,
+    X,
+    ZoomIn,
+    ZoomOut,
+} from "lucide";
 import EscrButton from "./Button/Button.vue";
-import KeyboardIcon from "./Icons/KeyboardIcon/KeyboardIcon.vue";
 import LineVersion from "./LineVersion.vue";
 import HelpVersions from "./HelpVersions.vue";
 import HelpCompareTranscriptions from "./HelpCompareTranscriptions.vue";
-import PencilIcon from "./Icons/PencilIcon/PencilIcon.vue";
-import ScissorsIcon from "./Icons/ScissorsIcon/ScissorsIcon.vue";
 import ToggleButton from "./ToggleButton/ToggleButton.vue";
 import TranscriptionSelector from "./TranscriptionSelector/TranscriptionSelector.vue";
-import DragVerticalIcon from "./Icons/DragVerticalIcon/DragVerticalIcon.vue";
-import XIcon from "./Icons/XIcon/XIcon.vue";
-import ZoomInIcon from "./Icons/ZoomInIcon/ZoomInIcon.vue";
-import ZoomOutIcon from "./Icons/ZoomOutIcon/ZoomOutIcon.vue";
-import ZoomResetIcon from "./Icons/ZoomResetIcon/ZoomResetIcon.vue";
+import lucideIcon from "./Icons/Lucide/lucideIcon";
 import { Dropdown as VDropdown } from "floating-vue";
 import "./TranscriptionModal.css";
+
+// the toolbar's icons: Lucide, the editor's for the same actions (previous /
+// next line as EditorNavigation, zoom as EditorGlobalToolbar, the baseline
+// as the segmentation toolbar's lines and scissors)
+const ArrowCircleLeftIcon = lucideIcon(ChevronLeft);
+const ArrowCircleRightIcon = lucideIcon(ChevronRight);
+const DragVerticalIcon = lucideIcon(FoldVertical);
+const KeyboardIcon = lucideIcon(Keyboard);
+const PencilIcon = lucideIcon(Spline);
+const ScissorsIcon = lucideIcon(Scissors);
+const XIcon = lucideIcon(X);
+const ZoomInIcon = lucideIcon(ZoomIn);
+const ZoomOutIcon = lucideIcon(ZoomOut);
+const ZoomResetIcon = lucideIcon(Maximize);
 
 export default Vue.extend({
     components: {
