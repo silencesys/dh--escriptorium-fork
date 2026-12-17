@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from escr_custom.remote.runpod import RunPod, RunPodError
-from escr_custom.remote.session import clouds, missing_settings
+from escr_custom.remote.session import clouds, min_cuda, missing_settings
 
 
 class Command(BaseCommand):
@@ -16,6 +16,7 @@ class Command(BaseCommand):
                      'RUNPOD_POD_PREFIX', 'REMOTE_TRAINING_MAX_HOURS', 'REMOTE_TRAINING_PER_USER'):
             self.stdout.write(f'{name} = {getattr(settings, name, "") or "(not set)"}')
         self.stdout.write(f'RUNPOD_API_KEY = {"(set)" if settings.RUNPOD_API_KEY else "(not set)"}')
+        self.stdout.write(f'Host CUDA asked for: {min_cuda() or "any"}')
         self.stdout.write(f'REMOTE_TRAINING offered in the training page: {settings.REMOTE_TRAINING}')
         if settings.REMOTE_TRAINING_SERVER_URL and \
                 not settings.REMOTE_TRAINING_SERVER_URL.startswith('https://'):
@@ -37,11 +38,12 @@ class Command(BaseCommand):
         for cloud in ('SECURE', 'COMMUNITY'):
             used = 'tried' if cloud in clouds() else 'not in RUNPOD_CLOUD'
             try:
-                stock = {g.get('id'): g for g in client.availability(cloud)}
+                stock = {g.get('id'): g for g in client.availability(cloud, min_cuda())}
             except RunPodError as e:
                 self.stdout.write(self.style.WARNING(f'{cloud} cloud ({used}): {e}'))
                 continue
-            self.stdout.write(f'{cloud} cloud ({used}), free now:')
+            self.stdout.write(f'{cloud} cloud ({used}), free now with host CUDA '
+                              f'{min_cuda() or "any"}+:')
             for gpu_id in ids:
                 gpu = stock.get(gpu_id) or {}
                 cuda = [c.get('version') for c in gpu.get('cudaVersions') or [] if c.get('available')]

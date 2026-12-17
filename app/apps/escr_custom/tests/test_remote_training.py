@@ -207,6 +207,15 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(ids, ['NVIDIA RTX A5000', 'NVIDIA RTX 4000 Ada Generation',
                                'NVIDIA RTX 4000 SFF Ada Generation', 'NVIDIA GeForce RTX 4090'])
 
+    def test_cuda_follows_the_image(self):
+        from escr_custom.remote.session import min_cuda
+        with mock.patch('torch.version.cuda', '13.0'):
+            self.assertEqual(min_cuda(), '13.0')
+            with override_settings(RUNPOD_MIN_CUDA='12.8'):
+                self.assertEqual(min_cuda(), '12.8')
+        with mock.patch('torch.version.cuda', None):  # a CPU-only build
+            self.assertEqual(min_cuda(), '')
+
     def test_client_keeps_the_key_to_itself(self):
         client = RunPod()
         self.assertNotIn(KEY, repr(client))

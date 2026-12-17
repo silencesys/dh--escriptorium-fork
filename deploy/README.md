@@ -199,7 +199,7 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
 | `RUNPOD_GPUS` | `RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090` | the GPUs a training may get, in order of preference. The A4000 and 2000 Ada have 16 GB: large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
-| `RUNPOD_MIN_CUDA` | `12.8` | lowest host CUDA the image's PyTorch needs (empty: any) |
+| `RUNPOD_MIN_CUDA` | `auto` | lowest host CUDA; `auto` is the CUDA the image's PyTorch was built for (13.0 now), empty accepts any host |
 | `RUNPOD_DISK_GB` | 40 | the pod's disk |
 | `RUNPOD_POD_PREFIX` | `escr-train` | name of our pods; **unique per deployment** sharing an account, since the reaper terminates unowned pods with this prefix |
 

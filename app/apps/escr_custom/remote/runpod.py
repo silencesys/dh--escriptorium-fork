@@ -105,10 +105,12 @@ class RunPod:
     def gpu_types(self):
         return self._request('GET', '/catalog/gpus').json().get('gpus') or []
 
-    def availability(self, cloud):
+    def availability(self, cloud, min_cuda=''):
         """The GPU types with RunPod's stock for pods in a cloud (NONE to HIGH),
-        and the hosts' CUDA versions."""
+        counting hosts with at least min_cuda, and the hosts' CUDA versions."""
         params = {'include': 'AVAILABILITY', 'product': 'POD', 'cloud': cloud}
+        if min_cuda:
+            params['minCudaVersion'] = min_cuda
         return self._request('GET', '/catalog/gpus', params=params).json().get('gpus') or []
 
     def gpus(self, names):

@@ -58,8 +58,9 @@ RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
 # centers) and/or COMMUNITY (hosts run by others), e.g. "SECURE,COMMUNITY"
 RUNPOD_CLOUD = os.getenv('RUNPOD_CLOUD', 'SECURE')
 # lowest CUDA version of the pod's host: the image's PyTorch needs a driver
-# at least this recent ("" accepts any host)
-RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.8')
+# at least this recent. "auto": the CUDA the image's PyTorch was built for;
+# "" accepts any host
+RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', 'auto')
 RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
 # the GPUs a training may get, in order of preference: the first one RunPod
 # has free. Names as RunPod's catalog has them, without "NVIDIA"/"GeForce".

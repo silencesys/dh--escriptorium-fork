@@ -158,10 +158,22 @@ def clouds():
     return [c for c in dict.fromkeys(names) if c in ('SECURE', 'COMMUNITY')] or ['SECURE']
 
 
+def min_cuda():
+    """The lowest CUDA a pod's host may have: RUNPOD_MIN_CUDA, or for "auto" the
+    CUDA this image's PyTorch was built for (the pod runs the same image)."""
+    value = settings.RUNPOD_MIN_CUDA.strip()
+    if value.lower() != 'auto':
+        return value
+    import torch
+    built = torch.version.cuda  # e.g. "13.0"; None for a CPU-only build
+    return '.'.join(built.split('.')[:2]) if built else ''
+
+
 def pod_body(job, token, deadline, gpu_id, cloud=None):
     gpu = {'id': gpu_id, 'count': 1}
-    if settings.RUNPOD_MIN_CUDA:
-        gpu['minCudaVersion'] = settings.RUNPOD_MIN_CUDA
+    cuda = min_cuda()
+    if cuda:
+        gpu['minCudaVersion'] = cuda
     body = {
         'name': f'{settings.RUNPOD_POD_PREFIX}-{job.pk}-{job.uid.hex[:8]}',
         'image': settings.RUNPOD_IMAGE,
