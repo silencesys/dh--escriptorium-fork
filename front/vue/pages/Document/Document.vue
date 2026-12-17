@@ -42,6 +42,7 @@
                                     :open-menu="openDocumentMenu"
                                     :disabled="(loading && loading.document) || deleteModalOpen"
                                     :items="documentMenuItems"
+                                    label="Document menu"
                                 />
                             </div>
                         </div>

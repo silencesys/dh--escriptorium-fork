@@ -1,6 +1,15 @@
 <template />
 
 <script>
+// the segmenter rounds the points it draws: within a pixel is the same line
+function samePoints(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+        if (Math.abs(a[i][0] - b[i][0]) > 1 || Math.abs(a[i][1] - b[i][1]) > 1) return false;
+    }
+    return true;
+}
+
 export default Vue.extend({
     props: ["line"],
     data() { return {
@@ -12,6 +21,15 @@ export default Vue.extend({
             handler: function (n) {
                 if (n) this.load();
             }
+        },
+        "line.baseline": function(n) {
+            // changed outside of the segmenter (line transcription modal).
+            // The segmenter's own edits come back here too, a line at a time
+            // or many at once: it has those already, so they cost a compare.
+            const drawn = this.segmenterObject;
+            if (!drawn || !drawn.baselinePath || !n || !n.length) return;
+            if (samePoints(n, drawn.baseline)) return;
+            drawn.update(n);
         },
         "line.mask": function(n, o) {
             if (!_.isEqual(n, o)) {

@@ -3,6 +3,7 @@ import logging
 import os.path
 
 import bleach
+from celery import chain
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import transaction
@@ -49,6 +50,7 @@ from core.models import (
 )
 from core.permissions import user_can_train
 from core.tasks import _chunks, segment, segtrain, train, transcribe
+from core.validators import validate_utf8, validate_witness_encoding
 from imports.forms import FileImportError, clean_import_uri, clean_upload_file
 from imports.models import DocumentImport
 from imports.tasks import document_import
@@ -126,8 +128,8 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ('pk', 'is_active',
                   'username', 'email', 'first_name', 'last_name',
-                  'date_joined', 'last_login', 'is_staff', 'can_invite', 'can_train')
-        read_only_fields = ('date_joined', 'last_login', 'is_staff', 'can_invite', 'can_train')
+                  'date_joined', 'last_login', 'is_staff', 'is_superuser', 'can_invite', 'can_train')
+        read_only_fields = ('date_joined', 'last_login', 'is_staff', 'is_superuser', 'can_invite', 'can_train')
 
     def get_can_invite(self, user):
         return user.has_perms(['users.can_invite'])
@@ -413,7 +415,34 @@ class TextAnnotationComponentSerializer(serializers.ModelSerializer):
         return representation
 
 
-class ImageAnnotationSerializer(serializers.ModelSerializer):
+class AnnotationScopeMixin:
+    """Accept only the related objects of the page and document in the URL.
+
+    Without it the part, taxonomy, lines, transcription and component pks of
+    the body could name another user's objects.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        view = self.context.get('view')
+        if view is None or getattr(view, 'swagger_fake_view', False):
+            return
+        document_pk = view.kwargs['document_pk']
+        part_pk = view.kwargs['part_pk']
+        narrow_related(self.fields['part'], DocumentPart.objects.filter(
+            pk=part_pk, document=document_pk))
+        narrow_related(self.fields['taxonomy'], AnnotationTaxonomy.objects.filter(
+            document=document_pk))
+        narrow_related(self.fields['components'].child.fields['component'],
+                       AnnotationComponent.objects.filter(document=document_pk))
+        if 'transcription' in self.fields:
+            narrow_related(self.fields['transcription'], Transcription.objects.filter(
+                document=document_pk))
+            for name in ('start_line', 'end_line'):
+                narrow_related(self.fields[name], Line.objects.filter(document_part=part_pk))
+
+
+class ImageAnnotationSerializer(AnnotationScopeMixin, serializers.ModelSerializer):
     components = ImageAnnotationComponentSerializer(many=True)
     as_w3c = serializers.ReadOnlyField()
 
@@ -445,7 +474,7 @@ class ImageAnnotationSerializer(serializers.ModelSerializer):
         return anno
 
 
-class TextAnnotationSerializer(serializers.ModelSerializer):
+class TextAnnotationSerializer(AnnotationScopeMixin, serializers.ModelSerializer):
     components = TextAnnotationComponentSerializer(many=True)
     as_w3c = serializers.ReadOnlyField()
 
@@ -1029,7 +1058,7 @@ class SegmentSerializer(ProcessSerializerMixin, serializers.Serializer):
         super().__init__(*args, **kwargs)
         self.fields['model'].queryset = OcrModel.objects.filter(
             job=OcrModel.MODEL_JOB_SEGMENT
-        ).for_user_read(self.user)
+        ).for_user_read(self.user).with_file()
         narrow_related(self.fields['parts'],
                        DocumentPart.objects.filter(document=self.document))
 
@@ -1081,7 +1110,7 @@ class SegTrainSerializer(ProcessSerializerMixin, serializers.Serializer):
         super().__init__(*args, **kwargs)
         self.fields['model'].queryset = OcrModel.objects.filter(
             job=OcrModel.MODEL_JOB_SEGMENT
-        ).for_user_read(self.user)
+        ).for_user_read(self.user).with_file()
         narrow_related(self.fields['parts'],
                        DocumentPart.objects.filter(document=self.document))
 
@@ -1177,7 +1206,7 @@ class ImportSerializer(ProcessSerializerMixin, serializers.Serializer):
             self.file = ContentFile(content, name='iiif_manifest.json')
             self.total = total
         except FileImportError as e:
-            raise serializers.ValidationError(repr(e))
+            raise serializers.ValidationError(str(e))
 
     def validate_mets_uri(self, uri):
         try:
@@ -1187,7 +1216,7 @@ class ImportSerializer(ProcessSerializerMixin, serializers.Serializer):
             self.file = ContentFile(content, name='mets.xml')
             self.total = total
         except FileImportError as e:
-            raise serializers.ValidationError(repr(e))
+            raise serializers.ValidationError(str(e))
 
     def validate_upload_file(self, upload_file):
         try:
@@ -1195,7 +1224,7 @@ class ImportSerializer(ProcessSerializerMixin, serializers.Serializer):
             self.file = parser.file
             self.total = parser.total
         except FileImportError as e:
-            raise serializers.ValidationError(repr(e))
+            raise serializers.ValidationError(str(e))
 
     def validate(self, data):
         data = super().validate(data)
@@ -1266,6 +1295,10 @@ class TextualWitnessSerializer(serializers.ModelSerializer):
         model = TextualWitness
         fields = ('name', 'pk', 'file', 'owner')
 
+    def validate_file(self, file):
+        validate_utf8(file)
+        return file
+
 
 class TrainSerializer(ProcessSerializerMixin, serializers.Serializer):
     PROCESS_NAME = 'recognition training'
@@ -1285,7 +1318,7 @@ class TrainSerializer(ProcessSerializerMixin, serializers.Serializer):
         self.fields['transcription'].queryset = Transcription.objects.filter(document=self.document)
         self.fields['model'].queryset = OcrModel.objects.filter(
             job=OcrModel.MODEL_JOB_RECOGNIZE
-        ).for_user_read(self.user)
+        ).for_user_read(self.user).with_file()
         narrow_related(self.fields['parts'],
                        DocumentPart.objects.filter(document=self.document))
 
@@ -1355,7 +1388,7 @@ class TranscribeSerializer(ProcessSerializerMixin, serializers.Serializer):
             document=self.document)
         self.fields['model'].queryset = OcrModel.objects.filter(
             job=OcrModel.MODEL_JOB_RECOGNIZE
-        ).for_user_read(self.user)
+        ).for_user_read(self.user).with_file()
         narrow_related(self.fields['parts'],
                        DocumentPart.objects.filter(document=self.document))
 
@@ -1380,16 +1413,42 @@ class TranscribeSerializer(ProcessSerializerMixin, serializers.Serializer):
             if model.architecture in settings.INTENSIVE_INFERENCE_MODEL_ARCHITECTURES
             else None
         )
-        for chunk in _chunks([p.pk for p in parts], batch_size):
-            sig = transcribe.si(
-                instance_pks=chunk,
+
+        def transcribe_sig(pks):
+            return transcribe.si(
+                instance_pks=pks,
                 task_group_pk=self.task_group.pk,
                 transcription_pk=transcription.pk,
                 model_pk=model.pk,
                 user_pk=self.user.pk
             )
+
+        pks = [p.pk for p in parts]
+        unsegmented = set(DocumentPart.objects.filter(
+            pk__in=pks,
+            workflow_state__lt=DocumentPart.WORKFLOW_STATE_SEGMENTED,
+            lines__isnull=True
+        ).values_list('pk', flat=True))
+
+        for chunk in filter(None, _chunks([pk for pk in pks if pk not in unsegmented], batch_size)):
             # enqueue it directly
-            sig.apply_async(queue=queue)
+            transcribe_sig(chunk).apply_async(queue=queue)
+
+        # In batches of their own, because a failed segmentation
+        # also drops the transcription of its batch.
+        # A negative size means a single batch.
+        batch_size = min((size for size in (batch_size, cfg.page_batch_segmentation) if size > 0),
+                         default=-1)
+        for chunk in filter(None, _chunks([pk for pk in pks if pk in unsegmented], batch_size)):
+            chain(
+                segment.si(
+                    instance_pks=chunk,
+                    task_group_pk=self.task_group.pk,
+                    user_pk=self.user.pk,
+                    only_missing=True
+                ),
+                transcribe_sig(chunk).set(queue=queue)
+            ).apply_async()
 
 
 class EditableMultipleChoiceField(serializers.MultipleChoiceField):
@@ -1422,12 +1481,13 @@ class AlignSerializer(ProcessSerializerMixin, serializers.Serializer):
         help_text=_("The transcription on which to perform alignment."),
     )
     witness_file = serializers.FileField(
-        # validators=[FileExtensionValidator(allowed_extensions=["txt"])],
+        validators=[validate_utf8],
         required=False,
-        help_text=_("The reference text for alignment; must be a .txt file."),
+        help_text=_("The reference text for alignment; must be a .txt file encoded in UTF-8."),
     )
     existing_witness = serializers.PrimaryKeyRelatedField(
         queryset=TextualWitness.objects.all(),
+        validators=[validate_witness_encoding],
         required=False,
         help_text=_("Reuse a previously-uploaded reference text."),
     )
@@ -1847,7 +1907,7 @@ class CollectionRecognizeSerializer(BaseCollectionTrainSerializer):
         user = self.context["request"].user
         self.fields["model"].queryset = OcrModel.objects.filter(
             job=OcrModel.MODEL_JOB_RECOGNIZE
-        ).for_user_read(user)
+        ).for_user_read(user).with_file()
 
 
 class CollectionSegmentSerializer(BaseCollectionTrainSerializer):
@@ -1859,7 +1919,7 @@ class CollectionSegmentSerializer(BaseCollectionTrainSerializer):
         user = self.context["request"].user
         self.fields["model"].queryset = OcrModel.objects.filter(
             job=OcrModel.MODEL_JOB_SEGMENT
-        ).for_user_read(user)
+        ).for_user_read(user).with_file()
 
 
 class DownloadSerializer(serializers.ModelSerializer):

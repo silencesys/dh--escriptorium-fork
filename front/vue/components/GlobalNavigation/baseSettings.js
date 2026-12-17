@@ -8,7 +8,12 @@ const mountPoint = document.querySelector("#vue-global-nav > global-navigation")
 
 const flag = (name) => mountPoint?.getAttribute(`:${name}`) === "true";
 
+// the logout form's token: the base template's, else Django's CSRF cookie
+const cookie = (name) => document.cookie.split("; ")
+    .find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || "";
+
 export default {
     isAuthenticated: flag("is-authenticated"),
     searchDisabled: flag("search-disabled"),
+    csrfToken: mountPoint?.getAttribute("csrf-token") || cookie("csrftoken"),
 };

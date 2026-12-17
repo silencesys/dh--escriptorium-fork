@@ -11,7 +11,7 @@ from django.core.paginator import Paginator
 from django.http import Http404, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.functional import cached_property
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import (
     CreateView,
     DetailView,
@@ -180,7 +180,8 @@ class InviteView(LoginRequiredMixin, SuccessMessageMixin, TemplateView):
 
 
 class AcceptGroupInvitation(LoginRequiredMixin, DetailView):
-    model = Invitation
+    # an invitation loses its team when the team is deleted
+    queryset = Invitation.objects.filter(group__isnull=False)
     slug_field = 'token'
 
     def get_success_message(self):

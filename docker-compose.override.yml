@@ -31,7 +31,7 @@ services:
       - ./nginx/dev.conf:/etc/nginx/conf.d/nginx.conf
 
   front:                                    # the only thing you "develop"
-    image: node:12-alpine                   # same as the Dockerfile and CI
+    image: node:24-alpine                   # same as the Dockerfile and CI
     working_dir: /build
     volumes:
       - ./front:/build

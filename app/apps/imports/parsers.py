@@ -59,6 +59,15 @@ def safe_xml_parser():
                            huge_tree=False)
 
 
+def custom_structure_type(custom):
+    """The type in a PAGE 'custom' attribute, e.g. 'heading' in
+    'readingOrder {index:0;} structure {type:heading;}'.
+    Stops at the first ';' or '}': a greedy match took the rest of the
+    attribute and overflowed the 128 characters of a type name (#959)."""
+    match = re.search(r'structure\s?{[^}]*?type:\s?([^;}]+)', custom)
+    return match and match.group(1).strip() or None
+
+
 class DiskQuotaReachedError(Exception):
     pass
 
@@ -222,7 +231,22 @@ class ZipParser(ParserDocument):
     def total(self):
         # TODO: we open the file twice on upload
         with zipfile.ZipFile(self.file) as zfh:
-            return len(zfh.infolist())
+            return len(self.entries(zfh))
+
+    @staticmethod
+    def entries(zfh):
+        """
+        The files of the archive, without its folders and the metadata macOS
+        adds when it zips (everything under __MACOSX/ and the ._ AppleDouble
+        files): they carry the extension of the real files but are neither
+        images nor XML.
+        """
+        return [
+            finfo for finfo in zfh.infolist()
+            if not finfo.is_dir()
+            and '__MACOSX' not in finfo.filename.split('/')
+            and not os.path.basename(finfo.filename).startswith('._')
+        ]
 
     def parse(self, start_at=0, override=False, user=None):
         assert (
@@ -230,10 +254,11 @@ class ZipParser(ParserDocument):
         ), "A TaskReport instance should be provided while parsing data."
 
         with zipfile.ZipFile(self.file) as zfh:
-            total = len(zfh.infolist())
+            entries = self.entries(zfh)
+            total = len(entries)
 
             # first loop to get all images
-            for index, finfo in enumerate(zfh.infolist()):
+            for index, finfo in enumerate(entries):
                 if index < start_at:
                     continue
 
@@ -276,7 +301,7 @@ class ZipParser(ParserDocument):
                         pass
 
             # second loop for all xmls
-            for index, finfo in enumerate(zfh.infolist()):
+            for index, finfo in enumerate(entries):
                 if index < start_at:
                     continue
 
@@ -562,11 +587,11 @@ class XMLParser(ParserDocument):
                     namespaces={"xsi": "http://www.w3.org/2001/XMLSchema-instance"},
                 )[0].split(" ")[-1]
             except (etree.XPathEvalError, IndexError) as e:
-                message = "Cannot Find Schema location %s, %s" % (e.args[0], OWN_RISK)
+                # a warning, not an error: the file is imported without
+                # being checked against its schema (see validate())
+                self.schema_location = None
                 if report:
-                    report.append(message)
-                else:
-                    raise ParseError(message)
+                    report.append("Cannot Find Schema location %s, %s" % (e.args[0], OWN_RISK))
         else:
             try:
                 self.root = etree.parse(self.file, safe_xml_parser()).getroot()
@@ -577,16 +602,19 @@ class XMLParser(ParserDocument):
         self.all_line_confidences = []
 
     def validate(self):
+        if self.schema_location is None:
+            # no schema to check against, reported in __init__
+            return
         if self.schema_location in self.ACCEPTED_SCHEMAS:
             try:
                 response = requests.get(self.schema_location)
                 response.raise_for_status()
                 content = response.content
                 schema_root = etree.XML(content, safe_xml_parser())
-            except requests.exceptions.RequestException as e:
+            except (requests.exceptions.RequestException, etree.XMLSyntaxError) as e:
                 logger.exception(e)
                 if self.report:
-                    self.report.append("Can't reach validation document %s, %s" % (
+                    self.report.append("Can't load validation document %s, %s" % (
                         self.schema_location, OWN_RISK))
             else:
                 try:
@@ -992,9 +1020,7 @@ The PAGE file should contain an attribute imageFilename in Page tag for matching
         if not type_:
             custom = blockTag.get("custom")
             if custom:
-                match = re.search(r'structure\s?{.*?type:\s?(.+);', custom)
-                if match:
-                    type_ = match.groups()[0]
+                type_ = custom_structure_type(custom)
 
         if type_:
             typo, created = get_or_create_doc_type(self.document, BlockType, type_)
@@ -1030,9 +1056,7 @@ The PAGE file should contain an attribute imageFilename in Page tag for matching
         if not type_:
             custom = lineTag.get("custom")
             if custom:
-                match = re.search(r'structure\s?{.*?type:\s?(.+);', custom)
-                if match:
-                    type_ = match.groups()[0]
+                type_ = custom_structure_type(custom)
 
         if type_:
             typo, created = get_or_create_doc_type(self.document, LineType, type_)

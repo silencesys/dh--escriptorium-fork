@@ -17,6 +17,9 @@ services:
   web:
     <<: *app
     command: uwsgi --ini /usr/src/app/uwsgi.ini
+    environment:
+      # only web migrates the database when it starts, not the workers
+      - DJANGO_MIGRATE_ON_START=true
     expose:
       - 8000
     healthcheck:
@@ -48,6 +51,11 @@ services:
     build: ./nginx
     environment:
       - SERVERNAME=${DOMAIN:-localhost}
+    # nginx resolves its upstreams (web:8000, channelserver:5000) when it
+    # starts, and exits with 'host not found in upstream' if they don't exist yet
+    depends_on:
+      - web
+      - channelserver
     volumes:
       - static:/usr/src/app/static
       - media:/usr/src/app/media

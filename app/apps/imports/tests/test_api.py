@@ -1,11 +1,15 @@
 import os.path
+from io import BytesIO
 from unittest import mock
+from zipfile import ZipFile
 
 from django.contrib.sites.models import Site
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from PIL import Image
 
 from core.models import (
     Block,
@@ -18,7 +22,7 @@ from core.models import (
 from core.tests.factory import CoreFactoryTestCase
 from imports.models import DocumentImport
 from imports.parsers import AltoParser, IIIFManifestParser
-from reporting.models import TaskReport
+from reporting.models import Download, TaskReport
 
 # DO NOT REMOVE THIS IMPORT, it will break a lot of tests
 # It is used to trigger Celery signals when running tests
@@ -40,6 +44,12 @@ class XmlImportTestCase(CoreFactoryTestCase):
                                             document=self.document,
                                             original_filename='test3.png')
         self.client.force_login(self.document.owner)
+
+        # don't download the schemas
+        patcher = mock.patch('requests.get', return_value=mock.Mock(
+            content=b'<schema xmlns="http://www.w3.org/2001/XMLSchema"/>', status_code=200))
+        self.get_schema = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_alto_single_no_match(self):
         self.part1.original_filename = 'temp'
@@ -100,6 +110,26 @@ class XmlImportTestCase(CoreFactoryTestCase):
         self.assertEqual(self.part1.lines.first().transcriptions.first().content, 'This is a test')
         self.assertEqual(self.part2.blocks.count(), 0)
         self.assertEqual(self.part2.lines.count(), 0)
+
+    def test_alto_without_schema_location(self):
+        # the parser imports such a file with a warning: the upload must not refuse it
+        uri = reverse('api:document-imports', kwargs={'pk': self.document.pk})
+        filename = 'test_single.alto'
+        mock_path = os.path.join(os.path.dirname(__file__), 'mocks', filename)
+        with open(mock_path, 'rb') as fh:
+            content = fh.read().replace(
+                b'xsi:schemaLocation="http://www.loc.gov/standards/alto/ns-v4# '
+                b'http://www.loc.gov/standards/alto/v4/alto-4-0.xsd"', b'')
+        self.assertNotIn(b'schemaLocation', content)
+        response = self.client.post(uri, {
+            'upload_file': SimpleUploadedFile(filename, content)
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+
+        imp = DocumentImport.objects.get()
+        self.assertEqual(imp.workflow_state, DocumentImport.WORKFLOW_STATE_DONE)
+        self.assertIn('Cannot Find Schema location', imp.report.messages)
+        self.assertEqual(self.part1.lines.count(), 3)
 
     def test_alto_single_baseline(self):
         uri = reverse('api:document-imports', kwargs={'pk': self.document.pk})
@@ -176,6 +206,18 @@ class XmlImportTestCase(CoreFactoryTestCase):
         self.assertEqual(self.part1.lines.all()[1].typology.name, 'test_line_type')
         self.assertEqual(self.part1.lines.all()[2].typology.name, 'new_line_type')
         self.assertEqual(self.part1.lines.count(), 3)
+
+    def test_schema_server_in_maintenance(self):
+        # an HTML page with status 200, not encoded in UTF-8
+        self.get_schema.return_value.content = '<html><body>réessayer<br/></body></html>'.encode('latin-1')
+        mock_path = os.path.join(os.path.dirname(__file__), 'mocks', 'test_single_baselines.alto')
+        with open(mock_path, 'rb') as fh:
+            response = self.client.post(reverse('api:document-imports', kwargs={'pk': self.document.pk}), {
+                'upload_file': SimpleUploadedFile('test_single_baselines.alto', fh.read())
+            })
+        self.get_schema.assert_called_once()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.part1.lines.count(), 1)
 
     def test_alto_import_twice_dedups_types(self):
         # importing a file that introduces a new type ("new_block_type") twice
@@ -458,10 +500,8 @@ class XmlImportTestCase(CoreFactoryTestCase):
             # mock the image grabbing
             mock_resp = mock.Mock(content=fh.read(), status_code=200)
             with mock.patch('requests.get', return_value=mock_resp), \
-                    mock.patch('socket.getaddrinfo',
-                               side_effect=lambda *args, **kwargs:
-                               [(2, 1, 6, '', ('93.184.216.34',
-                                               args[1] or 80))]):
+                    mock.patch('imports.fetch.resolve',
+                               return_value=['93.184.216.34']):
                 for part in imp.process():  # exhaust the generator
                     pass
 
@@ -493,6 +533,11 @@ class ImportEndpointTestCase(CoreFactoryTestCase):
         super().setUp()
         self.doc = self.factory.make_document()
         self.user = self.doc.owner
+
+        # don't depend on real DNS
+        patcher = mock.patch('imports.fetch.resolve', return_value=['93.184.216.34'])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_iiif(self):
         self.client.force_login(self.user)
@@ -583,8 +628,68 @@ class ImportEndpointTestCase(CoreFactoryTestCase):
             self.assertEqual(part1.blocks.first().box, [[0, 0], [850, 0], [850, 1083], [0, 1083]])
             self.assertEqual(part1.lines.count(), 3)
 
+    def post_upload(self, mode, filename, content):
+        self.client.force_login(self.user)
+        uri = reverse('api:import-list', kwargs={'document_pk': self.doc.pk})
+        return self.client.post(uri, {
+            'mode': mode,
+            'upload_file': SimpleUploadedFile(filename, content)
+        })
+
     def test_pdf(self):
-        pass
+        pages = [Image.new('RGB', (200, 300), color) for color in ('white', 'gray')]
+        pdf = BytesIO()
+        pages[0].save(pdf, format='PDF', save_all=True, append_images=pages[1:])
+
+        resp = self.post_upload('pdf', 'scan.pdf', pdf.getvalue())
+        self.assertEqual(resp.status_code, 201, resp.content)
+
+        parts = list(self.doc.parts.order_by('order'))
+        self.assertEqual([p.original_filename for p in parts],
+                         ['scan.pdf_page_1.png', 'scan.pdf_page_2.png'])
+        for part in parts:
+            self.assertEqual(part.source, 'pdf//scan.pdf')
+            self.assertGreater(part.image_file_size, 0)
+            # rendered at 300 dpi from a 200x300 pt page
+            self.assertGreater(part.image.width, 200)
+
+    def test_pdf_invalid(self):
+        resp = self.post_upload('pdf', 'scan.pdf', b'not a pdf')
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertEqual(self.doc.parts.count(), 0)
+        self.assertEqual(DocumentImport.objects.count(), 0)
+
+    def test_zip_of_images(self):
+        mock_png = os.path.join(os.path.dirname(__file__), 'mocks', 'test.png')
+        archive = BytesIO()
+        with ZipFile(archive, 'w') as zf:
+            zf.write(mock_png, 'folio1.png')
+            zf.write(mock_png, 'folio2.png')
+            zf.writestr('notes.txt', 'not an image, skipped')
+
+        resp = self.post_upload('xml', 'images.zip', archive.getvalue())
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(sorted(self.doc.parts.values_list('original_filename', 'source')),
+                         [('folio1.png', 'zip//images.zip/folio1.png'),
+                          ('folio2.png', 'zip//images.zip/folio2.png')])
+
+    def test_zip_made_on_macos(self):
+        # macOS adds a __MACOSX/ folder and ._ AppleDouble files that carry
+        # the real files' extensions: they are neither images nor XML (#980)
+        mock_png = os.path.join(os.path.dirname(__file__), 'mocks', 'test.png')
+        archive = BytesIO()
+        with ZipFile(archive, 'w') as zf:
+            zf.writestr('scans/', '')
+            zf.write(mock_png, 'scans/folio1.png')
+            zf.writestr('scans/._folio1.png', b'\x00\x05\x16\x07 not an image')
+            zf.writestr('__MACOSX/scans/._folio1.png', b'\x00\x05\x16\x07 not an image')
+            zf.writestr('__MACOSX/scans/._page.xml', b'\x00\x05\x16\x07 not xml')
+
+        resp = self.post_upload('xml', 'images.zip', archive.getvalue())
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(list(self.doc.parts.values_list('original_filename', flat=True)),
+                         ['folio1.png'])
+        self.assertEqual(DocumentImport.objects.get().total, 1)
 
 
 class DocumentExportTestCase(CoreFactoryTestCase):
@@ -614,6 +719,9 @@ class DocumentExportTestCase(CoreFactoryTestCase):
             self.trans.document.block_types.values_list('id', flat=True)
         ) + ['Undefined', 'Orphan']
 
+    def exported_file(self):
+        return Download.objects.get(user=self.user).file_path
+
     def test_simple(self):
         self.client.force_login(self.user)
         with self.assertNumQueries(25):
@@ -625,8 +733,11 @@ class DocumentExportTestCase(CoreFactoryTestCase):
                                          'region_types': self.region_types_choices})
             self.assertEqual(response.status_code, 200)
 
-        # self.assertEqual(''.join([c.decode() for c in response.streaming_content]),
-        #                  "line 1:1\nline 1:2\nline 1:3\nline 2:1\nline 2:2\nline 2:3\n")
+        with open(self.exported_file()) as fh:
+            content = [line for line in fh.read().splitlines()
+                       if not line.startswith('---')]
+        self.assertEqual(content, ['line 1:1', 'line 1:2', 'line 1:3',
+                                   'line 2:1', 'line 2:2', 'line 2:3'])
 
     def test_alto(self):
         self.client.force_login(self.user)
@@ -638,14 +749,36 @@ class DocumentExportTestCase(CoreFactoryTestCase):
                                          'parts': [str(p.pk) for p in self.parts],
                                          'region_types': self.region_types_choices})
             self.assertEqual(response.status_code, 200)
-        # self.assertEqual(response.content, '')
+
+        with ZipFile(self.exported_file()) as archive:
+            pages = [name for name in archive.namelist()
+                     if name.endswith('.xml') and name != 'METS.xml']
+            self.assertEqual(len(pages), 2)
+            alto = b''.join(archive.read(name) for name in pages).decode()
+        for i in (1, 2):
+            for j in (1, 2, 3):
+                self.assertIn('CONTENT="line %d:%d"' % (i, j), alto)
+
+    def export_alto(self, parts):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.post(reverse('api:document-export',
+                                                kwargs={'pk': self.trans.document.pk}),
+                                        {'transcription': self.trans.pk,
+                                         'file_format': 'alto',
+                                         'parts': [str(p.pk) for p in parts],
+                                         'region_types': self.region_types_choices})
+        self.assertEqual(response.status_code, 200)
+        return len(queries)
 
     def test_alto_qs_scaling(self):
+        """A page costs the same number of queries whatever its number of
+        lines: no query per line."""
         for i in range(4, 20):
             part = self.factory.make_part(name='part %d' % i,
                                           document=self.trans.document)
-            block = Block.objects.create(document_part=part, box=(0, 0, 1, 1))
-            for j in range(1, 4):
+            block = Block.objects.create(document_part=part,
+                                         box=[[0, 0], [100, 0], [100, 100], [0, 100]])
+            for j in range(1, 4 + i):  # more lines on later pages
                 line = Line.objects.create(document_part=part,
                                            block=block,
                                            baseline=((5, 5), (5, 10)),
@@ -655,14 +788,22 @@ class DocumentExportTestCase(CoreFactoryTestCase):
                     transcription=self.trans,
                     content='line %d:%d' % (i, j))
         self.client.force_login(self.user)
-        with self.assertNumQueries(35):
-            response = self.client.post(reverse('api:document-export',
-                                                kwargs={'pk': self.trans.document.pk}),
-                                        {'transcription': self.trans.pk,
-                                         'file_format': 'alto',
-                                         'parts': [str(p.pk) for p in self.parts],
-                                         'region_types': self.region_types_choices})
-            self.assertEqual(response.status_code, 200)
+        all_parts = list(self.trans.document.parts.all())
+
+        short_page, long_page = all_parts[2], all_parts[-1]  # 4 and 22 lines
+        # warm up the one-time lookups with both, then compare
+        self.export_alto([short_page])
+        self.export_alto([long_page])
+        self.assertEqual(self.export_alto([long_page]), self.export_alto([short_page]))
+
+        Download.objects.all().delete()
+        self.export_alto(all_parts)
+        with ZipFile(self.exported_file()) as archive:
+            pages = [name for name in archive.namelist()
+                     if name.endswith('.xml') and name != 'METS.xml']
+            self.assertEqual(len(pages), len(all_parts))
+            alto = archive.read(pages[-1]).decode()
+        self.assertIn('CONTENT="line 19:22"', alto)
 
     def test_invalid(self):
         self.client.force_login(self.user)

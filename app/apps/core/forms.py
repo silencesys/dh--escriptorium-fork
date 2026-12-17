@@ -7,7 +7,7 @@ from bootstrap.forms import BootstrapFormMixin
 from django import forms
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.forms.models import BaseInlineFormSet, inlineformset_factory
 from django.utils import timezone
@@ -41,6 +41,7 @@ from core.search import (
     search_content_psql_regex,
     search_content_psql_word,
 )
+from core.validators import validate_utf8, validate_witness_encoding
 from reporting.models import TaskGroup
 from users.models import User
 
@@ -160,7 +161,8 @@ class FindAndReplaceForm(BaseSearchForm):
         initial=WORD_BY_WORD_SEARCH_MODE,
         choices=SEARCH_MODE_CHOICES
     )
-    replacement = forms.CharField(label=_("Text to replace"), required=False)
+    # strip=False: leading and trailing spaces are part of the replacement (#956)
+    replacement = forms.CharField(label=_("Text to replace"), required=False, strip=False)
     part = SearchModelChoiceField(
         queryset=DocumentPart.objects.none(),
         label="",
@@ -229,10 +231,18 @@ class FindAndReplaceForm(BaseSearchForm):
         )
 
 
+def https_url_formfield(field, **kwargs):
+    # a URL typed without its scheme gets https://, Django 6's default
+    if isinstance(field, models.URLField):
+        kwargs['assume_scheme'] = 'https'
+    return field.formfield(**kwargs)
+
+
 class ProjectForm(BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = Project
         fields = ['name', 'guidelines']
+        formfield_callback = https_url_formfield
 
 
 class DocumentForm(BootstrapFormMixin, forms.ModelForm):
@@ -702,7 +712,7 @@ class SegmentForm(BootstrapFormMixin, DocumentProcessFormBase):
         if self.document.read_direction == self.document.READ_DIRECTION_RTL:
             self.initial['text_direction'] = 'horizontal-rl'
 
-        self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user)
+        self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user).with_file()
 
     def process(self):
         super().process()
@@ -741,7 +751,7 @@ class TranscribeForm(BootstrapFormMixin, DocumentProcessFormBase):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user)
+        self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user).with_file()
 
         self.fields['transcription'].queryset = self.fields['transcription'].queryset.filter(
             document=self.document
@@ -791,12 +801,13 @@ class AlignForm(BootstrapFormMixin, DocumentProcessFormBase, RegionTypesFormMixi
         help_text=_("The transcription on which to perform alignment."),
     )
     witness_file = forms.FileField(
-        validators=[FileExtensionValidator(allowed_extensions=["txt"])],
+        validators=[FileExtensionValidator(allowed_extensions=["txt"]), validate_utf8],
         required=False,
-        help_text=_("The reference text for alignment; must be a .txt file."),
+        help_text=_("The reference text for alignment; must be a .txt file encoded in UTF-8."),
     )
     existing_witness = forms.ModelChoiceField(
         queryset=TextualWitness.objects.all(),
+        validators=[validate_witness_encoding],
         required=False,
         help_text=_("Reuse a previously-uploaded reference text."),
     )
@@ -890,7 +901,9 @@ class AlignForm(BootstrapFormMixin, DocumentProcessFormBase, RegionTypesFormMixi
         # ensure exactly one of the witness fields is present
         witness_file = cleaned_data.get("witness_file")
         existing_witness = cleaned_data.get("existing_witness")
-        if not witness_file and not existing_witness:
+        if self.has_error("witness_file") or self.has_error("existing_witness"):
+            pass  # the user already gets a message for the field
+        elif not witness_file and not existing_witness:
             raise forms.ValidationError(
                 _("You must supply a textual witness (reference text).")
             )
@@ -976,7 +989,7 @@ class TrainMixin():
 
         # Note: Only an owner should be able to train on top of an existing model
         # if the model is public, the user can only clone it (override=False)
-        self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user)
+        self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user).with_file()
 
     @property
     def model_job(self):

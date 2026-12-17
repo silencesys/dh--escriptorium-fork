@@ -39,6 +39,7 @@
                                 :open-menu="openProjectMenu"
                                 :disabled="loading"
                                 :items="projectMenuItems"
+                                label="Project menu"
                             />
                         </div>
                     </div>

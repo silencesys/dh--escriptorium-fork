@@ -50,6 +50,7 @@ from sklearn import preprocessing
 from sklearn.cluster import DBSCAN
 from solo.models import SingletonModel
 
+from core.baseline import remove_duplicate_points
 from core.tasks import (
     align,
     convert,
@@ -780,6 +781,15 @@ class Document(ExportModelOperationsMixin("Document"), CascadeUpdate, models.Mod
 
         return res
 
+    def delete(self, *args, **kwargs):
+        # Explicitly delete parts via QuerySet first. Django's Collector
+        # can misorder deletions when ordered_model mixins are involved,
+        # causing FK constraint violations (DocumentPart deleted before
+        # its child Block rows). QuerySet.delete() uses its own Collector
+        # with a fresh dependency graph, avoiding the stale ordering.
+        DocumentPart.objects.filter(document=self).delete()
+        return super().delete(*args, **kwargs)
+
     def get_effective_transcription_font(self, user=None):
         """
         Resolve the font used to render this document's transcription content,
@@ -1167,7 +1177,10 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
 
     @property
     def segmented(self):
-        return self.lines.count() > 0
+        # the state covers the pages on which no line was found (or kept),
+        # the lines those which were segmented by hand or by an import
+        return (self.workflow_state >= self.WORKFLOW_STATE_SEGMENTED
+                or self.lines.exists())
 
     @property
     def has_masks(self):
@@ -1360,17 +1373,24 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         if self.workflow_state == self.WORKFLOW_STATE_ALIGNED:
             w["align"] = "done"
 
-        for report in self.reports.filter(method__in=["core.tasks.segment", "core.tasks.transcribe", "core.tasks.align"]):
-            # Only the last registered state for each group of tasks will be kept
+        # Only the latest report of each kind of task counts. If that task is
+        # done, the state of the page set above is kept.
+        latest_reports = (
+            self.reports
+            .filter(method__in=["core.tasks.segment", "core.tasks.transcribe", "core.tasks.align"])
+            .order_by("method", "-pk")
+            .distinct("method")
+        )
+        for report in latest_reports:
             short_name = report.method.split(".")[-1]
             if report.workflow_state == TaskReport.WORKFLOW_STATE_QUEUED:
                 w[short_name] = "pending"
             elif report.workflow_state == TaskReport.WORKFLOW_STATE_STARTED:
                 w[short_name] = "ongoing"
             elif report.workflow_state == TaskReport.WORKFLOW_STATE_ERROR:
-                w[short_name] = "canceled"
-            elif report.workflow_state == TaskReport.WORKFLOW_STATE_CANCELED:
                 w[short_name] = "error"
+            elif report.workflow_state == TaskReport.WORKFLOW_STATE_CANCELED:
+                w[short_name] = "canceled"
         return w
 
     def tasks_finished(self):
@@ -1480,7 +1500,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         if not getattr(settings, "COMPRESS_ENABLE", True):
             return
         filename, extension = os.path.splitext(self.image.file.name)
-        if extension != "png":
+        if extension != ".png":
             return
         opti_name = filename + "_opti.png"
         try:
@@ -1506,6 +1526,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         """
         steps: lines regions masks
         """
+        previous_state = self.workflow_state
         self.workflow_state = self.WORKFLOW_STATE_SEGMENTING
         self.save()
 
@@ -1586,7 +1607,15 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
 
         im.close()
 
-        self.workflow_state = self.WORKFLOW_STATE_SEGMENTED
+        if steps in ["lines", "both"] or self.lines.exists():
+            self.workflow_state = self.WORKFLOW_STATE_SEGMENTED
+        else:
+            # nobody looked for lines yet: a transcription still has to do it
+            self.workflow_state = (
+                self.WORKFLOW_STATE_CONVERTED
+                if previous_state == self.WORKFLOW_STATE_SEGMENTING
+                else previous_state
+            )
         self.save()
         self.recalculate_ordering(read_direction=read_direction)
 
@@ -1619,7 +1648,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
                     continue
                 else:
                     bll = BaselineLine(id=str(line.pk),
-                                       baseline=line.baseline,
+                                       baseline=remove_duplicate_points(line.baseline),
                                        boundary=line.mask,
                                        language=None)
                     seg = Segmentation(type='baselines',
@@ -1705,8 +1734,10 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         if task_name == 'transcribe':
             if not self.segmented:
                 kw = kwargs.copy()
-                kw.pop('model_pk')  # we don't want to segment with a transcription model
-                tasks.append(segment.si(instance_pks=[self.pk], report_label=f'Segment in {self.document.name}', **kw))
+                kw.pop('model_pk', None)  # we don't want to segment with a transcription model
+                # without steps, segment() builds neither regions nor lines (#1178)
+                kw['steps'] = 'both'
+                tasks.append(segment.si(instance_pks=[self.pk], only_missing=True, report_label=f'Segment in {self.document.name}', **kw))
             tasks.append(transcribe.si(instance_pks=[self.pk], report_label=f'Transcribe in {self.document.name}', **kwargs))
 
         if commit:
@@ -1861,12 +1892,22 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
                 line.save()
 
 
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def validate_polygon(value):
+    """A non-empty list of [x, y] points.
+
+    A string is refused too: indexing and len() work on it, so a box sent
+    as JSON text would otherwise be stored as text.
+    """
     if value is None:
         return
-    try:
-        value[0][0]
-    except (TypeError, KeyError, IndexError):
+    if not (isinstance(value, (list, tuple)) and value
+            and all(isinstance(point, (list, tuple)) and len(point) == 2
+                    and all(_is_number(c) for c in point)
+                    for point in value)):
         raise ValidationError(
             _("%(value)s is not a polygon - a 2 dimensional array."),
             params={"value": value},
@@ -2046,7 +2087,9 @@ class Line(CascadeUpdate, OrderedModel):
             (box[2], box[1]),
         ]
 
-    box = cached_property(get_box, set_box)
+    # Django < 5 took a second argument, `name`, and ignored it: set_box was never
+    # called by `line.box = ...`, which only replaces the cached value. Kept so.
+    box = cached_property(get_box)
 
     def make_external_id(self):
         self.external_id = "eSc_line_%s" % str(uuid.uuid4())[:8]
@@ -2059,6 +2102,7 @@ class Line(CascadeUpdate, OrderedModel):
     def save(self, *args, **kwargs):
         if self.external_id is None:
             self.make_external_id()
+        self.baseline = remove_duplicate_points(self.baseline)
         return super().save(*args, **kwargs)
 
 
@@ -2182,6 +2226,10 @@ class OcrModelQuerySet(models.QuerySet):
             | Q(ocr_model_rights__user=user)
             | Q(ocr_model_rights__group__user=user)
         ).distinct()  # prevent duplicates when model is shared with groups with multiple users
+
+    def with_file(self):
+        """A new model has no file until its training was completed."""
+        return self.exclude(file='').exclude(file__isnull=True)
 
 
 class OcrModel(ExportModelOperationsMixin("OcrModel"), Versioned, models.Model):
@@ -2400,7 +2448,7 @@ class OcrModelRight(models.Model):
             # User XOR Group is the owner of this access right
             models.CheckConstraint(
                 name="user_xor_group",
-                check=(
+                condition=(
                     models.Q(group_id__isnull=False, user_id__isnull=True)
                     | models.Q(group_id__isnull=True, user_id__isnull=False)
                 )

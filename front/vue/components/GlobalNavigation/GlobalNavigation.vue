@@ -242,15 +242,31 @@
                                 <span>Leaderboard</span>
                             </a>
                         </li>
+                        <li v-if="isSuperuser">
+                            <a href="/instance/status/">
+                                <span>Instance Status</span>
+                            </a>
+                        </li>
                         <li v-if="isStaff">
                             <a href="/admin/">
                                 <span>Site Administration</span>
                             </a>
                         </li>
                         <li class="new-section">
-                            <a href="/logout/">
-                                <span>Logout</span>
-                            </a>
+                            <!-- logging out changes state: a POST, not a link -->
+                            <form
+                                method="post"
+                                action="/logout/"
+                            >
+                                <input
+                                    type="hidden"
+                                    name="csrfmiddlewaretoken"
+                                    :value="csrfToken"
+                                >
+                                <button type="submit">
+                                    <span>Logout</span>
+                                </button>
+                            </form>
                         </li>
                     </ul>
                 </template>
@@ -316,7 +332,7 @@ export default {
         tooltip: VTooltip,
     },
     props: {
-        // both default to what the base template says (see baseSettings.js)
+        // all default to what the base template says (see baseSettings.js)
         isAuthenticated: {
             type: Boolean,
             default: () => baseSettings.isAuthenticated,
@@ -324,6 +340,14 @@ export default {
         searchDisabled: {
             type: Boolean,
             default: () => baseSettings.searchDisabled,
+        },
+        /**
+         * For the logout form. Vue pages that draw the navigation themselves
+         * (EscrPage, the editor) don't pass it: the base template's then.
+         */
+        csrfToken: {
+            type: String,
+            default: () => baseSettings.csrfToken,
         },
     },
     data() {
@@ -338,6 +362,7 @@ export default {
             canTrain: (state) => state.user.canTrain,
             isStaff: (state) => state.user.isStaff,
             firstName: (state) => state.user.firstName,
+            isSuperuser: (state) => state.user.isSuperuser,
             username: (state) => state.user.username,
         }),
         /** True when the navigation is narrowed to its icons. */
@@ -383,7 +408,7 @@ export default {
         },
         profilePages() {
             // pages that will trigger the "profile" button to be in the active state
-            return ["/profile/", "/password_change/", "/invite/", "/quotas/instance/"];
+            return ["/profile/", "/password_change/", "/invite/", "/quotas/instance/", "/instance/status/"];
         },
     },
     watch: {

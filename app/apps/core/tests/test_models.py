@@ -1,21 +1,28 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from shutil import copyfile
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.test import override_settings
+from easy_thumbnails.files import get_thumbnailer
+from easy_thumbnails.models import Thumbnail
+from PIL import Image
 
-from core.models import LineTranscription, OcrModel, Transcription
-from core.tests.factory import CoreFactoryTestCase
+from core.models import DocumentPart, Line, LineTranscription, OcrModel, Transcription
+from core.tests.factory import CoreFactoryTestCase, CoreFactoryTransactionTestCase
 from reporting.models import TaskReport
 
 
-class DocumentPartTestCase(CoreFactoryTestCase):
+class DocumentPartTestCase(CoreFactoryTransactionTestCase):
     """Unit tests for DocumentPart model"""
-    reset_sequences = True  # ensure pks are reset after each test
+    # the passim output fixtures refer to line pks
+    reset_sequences = True
 
     def makeTranscriptionContent(self):
         """Set up transcription content, witness"""
@@ -637,6 +644,36 @@ class DocumentPartTestCase(CoreFactoryTestCase):
             os.remove(filepath)
 
 
+class DocumentPartTranscribeTaskTestCase(CoreFactoryTestCase):
+    """Transcribing a page that has no lines segments it first (#1178)."""
+
+    def setUp(self):
+        super().setUp()
+        self.part = self.factory.make_part()
+        self.part.workflow_state = DocumentPart.WORKFLOW_STATE_CONVERTED
+        self.part.save()
+        self.model = self.factory.make_model(self.part.document)
+        self.kwargs = {'user_pk': self.part.document.owner.pk, 'model_pk': self.model.pk,
+                       'transcription_pk': self.factory.make_transcription(document=self.part.document).pk}
+
+    def test_unsegmented_page_is_segmented_into_regions_and_lines(self):
+        tasks = self.part.task('transcribe', commit=False, **self.kwargs)
+
+        self.assertEqual([t.task for t in tasks], ['core.tasks.segment', 'core.tasks.transcribe'])
+        segment = tasks[0].kwargs
+        self.assertEqual(segment['steps'], 'both')
+        # the recognition model is not a segmentation model
+        self.assertNotIn('model_pk', segment)
+        self.assertEqual(tasks[1].kwargs['model_pk'], self.model.pk)
+
+    def test_segmented_page_is_only_transcribed(self):
+        Line.objects.create(document_part=self.part, baseline=[[5, 5], [50, 5]])
+
+        tasks = self.part.task('transcribe', commit=False, **self.kwargs)
+
+        self.assertEqual([t.task for t in tasks], ['core.tasks.transcribe'])
+
+
 class OcrModelCancelTrainingTestCase(CoreFactoryTestCase):
     """cancel_training must be idempotent: when the training task is already
     over (or no report exists) it must clear the stuck training flag instead
@@ -687,3 +724,60 @@ class OcrModelCancelTrainingTestCase(CoreFactoryTestCase):
         self.model.cancel_training(username='admin')
         self.model.refresh_from_db()
         self.assertFalse(self.model.training)
+
+
+@skipUnless(shutil.which('pngcrush'), 'pngcrush is not installed')
+@override_settings(COMPRESS_ENABLE=True)
+class CompressTestCase(CoreFactoryTestCase):
+    def pixels(self, path):
+        with Image.open(path) as image:
+            return image.size, image.convert('RGBA').tobytes()
+
+    def test_compress_runs_pngcrush_and_keeps_the_pixels(self):
+        part = self.factory.make_part()
+        path = part.image.path
+        before = self.pixels(path)
+        inode = os.stat(path).st_ino
+
+        # compress() logs a pngcrush failure and goes on: no error logged means it ran
+        with patch('core.models.subprocess.check_call', wraps=subprocess.check_call) as check_call, \
+                self.assertNoLogs('core.models', level='ERROR'):
+            part.compress()
+
+        self.assertEqual(check_call.call_args[0][0][0], 'pngcrush')
+        # the image was replaced by pngcrush's output, not left as it was
+        self.assertNotEqual(os.stat(path).st_ino, inode)
+        part.refresh_from_db()
+        self.assertEqual(self.pixels(path), before)
+        self.assertEqual(part.image_file_size, os.path.getsize(path))
+        self.assertFalse(os.path.exists(os.path.splitext(path)[0] + '_opti.png'))
+
+    @override_settings(COMPRESS_ENABLE=False)
+    def test_compress_disabled(self):
+        part = self.factory.make_part()
+        with patch('core.models.subprocess.check_call') as check_call:
+            part.compress()
+        check_call.assert_not_called()
+
+
+class ThumbnailStorageTestCase(CoreFactoryTestCase):
+    # what easy-thumbnails recorded in easy_thumbnails_thumbnail.storage_hash
+    # before 2.9 (md5 of 'easy_thumbnails.storage.ThumbnailFileSystemStorage'):
+    # the thumbnails of existing instances are recorded with it
+    THUMBNAIL_STORAGE_HASH = 'd26becbf46ac48eda79c7a39a13a02dd'
+
+    def test_thumbnails_are_deleted_with_their_part(self):
+        part = self.factory.make_part()
+        thumbnail = get_thumbnailer(part.image).get_thumbnail(settings.THUMBNAIL_ALIASES['']['card'])
+        thumbnail_path = thumbnail.path
+        self.assertTrue(os.path.exists(thumbnail_path))
+        # the same hash as before the upgrade, or the existing rows stop matching
+        self.assertEqual(
+            list(Thumbnail.objects.filter(source__name=part.image.name).values_list('storage_hash', flat=True)),
+            [self.THUMBNAIL_STORAGE_HASH])
+
+        part.delete()
+        self.factory.cleanup_registry.remove(part)
+
+        self.assertFalse(os.path.exists(thumbnail_path))
+        self.assertFalse(Thumbnail.objects.filter(source__name=part.image.name).exists())

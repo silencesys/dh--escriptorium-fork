@@ -723,6 +723,7 @@ class DocumentViewSet(ModelViewSet):
         try:
             model = (OcrModel.objects
                      .for_user_read(request.user)
+                     .with_file()
                      .get(pk=request.data['model']))
         except (OcrModel.DoesNotExist, ValueError, TypeError):
             return Response({'error': "Invalid model."},
@@ -1217,6 +1218,10 @@ class PartViewSet(DocumentPermissionMixin, ModelViewSet):
     def rotate(self, request, document_pk=None, pk=None):
         document_part = self.get_object()
         angle = self.request.data.get('angle')
+        if angle and not document_part.tasks_finished():
+            # a task running on the old image would write coordinates for it (#324)
+            return Response({'status': 'error', 'error': 'Already processing.'},
+                            status=status.HTTP_400_BAD_REQUEST)
         if angle:
             document_part.rotate(angle, user=self.request.user)
             return Response({'status': 'done'}, status=200)
@@ -1684,6 +1689,10 @@ class LineTranscriptionViewSet(DocumentPermissionMixin, ModelViewSet):
     @action(detail=False, methods=['PUT'])
     def bulk_update(self, request, document_pk=None, part_pk=None, pk=None):
         lines = request.data.get('lines')
+        if not isinstance(lines, list) or not all(isinstance(line, dict) and line.get('pk')
+                                                  for line in lines):
+            return Response({'lines': ['A list of objects, each with a "pk", is required.']},
+                            status=status.HTTP_400_BAD_REQUEST)
         response = []
         errors = []
         for line in lines:
@@ -1747,8 +1756,11 @@ class LineTranscriptionViewSet(DocumentPermissionMixin, ModelViewSet):
             target = layers.filter(name=target_name).first()
             if target is None:
                 try:
-                    target = Transcription.objects.create(
-                        name=target_name, document=self.document)
+                    # a savepoint, so the failed insert doesn't break an
+                    # enclosing transaction
+                    with transaction.atomic():
+                        target = Transcription.objects.create(
+                            name=target_name, document=self.document)
                 except IntegrityError:
                     # an archived layer holds that name
                     return Response(
