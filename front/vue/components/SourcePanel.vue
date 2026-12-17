@@ -94,15 +94,13 @@
                 >
                     <button
                         :id="'anno-taxo-' + taxo.pk"
-                        :style="{
-                            backgroundColor: currentTaxonomy == taxo
-                                ? taxo.marker_detail
-                                : `${taxo.marker_detail}CC`,
-                        }"
+                        :style="{ '--taxo-color': taxo.marker_detail }"
                         :class="{
                             'escr-anno-pill': true,
                             'selected': currentTaxonomy == taxo,
+                            'done': doneTaxonomy === taxo.pk,
                         }"
+                        :aria-pressed="String(currentTaxonomy == taxo)"
                         autocomplete="off"
                         @click="() => toggleTaxonomy(taxo)"
                     >
@@ -113,6 +111,12 @@
                     </template>
                 </VDropdown>
             </div>
+            <span
+                v-if="currentTaxonomy"
+                class="escr-anno-hint"
+            >
+                Draw on the image to mark it as {{ currentTaxonomy.name }}
+            </span>
         </div>
         <div
             ref="content"
@@ -162,6 +166,7 @@ import { groupBy } from "lodash";
 import { mapState } from "vuex";
 import { BasePanel , AnnoPanel } from "../../src/editor/mixins.js";
 import { Annotorious } from "@recogito/annotorious";
+import { Dropdown as VDropdown } from "floating-vue";
 import EditorToolbar from "./EditorToolbar/EditorToolbar.vue";
 
 // eslint-disable-next-line max-len
@@ -171,6 +176,7 @@ const polygonRegExp = new RegExp(/(?<x>\d+)(?:\.\d+)?,(?<y>\d+)(?:\.\d+)?/g);
 export default {
     components: {
         EditorToolbar,
+        VDropdown,
     },
     mixins: [BasePanel, AnnoPanel],
     props: {
@@ -359,6 +365,7 @@ export default {
                 body.coordinates = this.getCoordinatesFromW3C(annotation);
                 const newAnno = await this.$store.dispatch("imageAnnotations/create", body);
                 annotation.id = newAnno.pk;
+                this.finishTaxonomy();
             }.bind(this));
 
             this.anno.on("updateAnnotation", function(annotation) {
@@ -366,19 +373,28 @@ export default {
                 body.id = annotation.id;
                 body.coordinates = this.getCoordinatesFromW3C(annotation);
                 this.$store.dispatch("imageAnnotations/update", body);
+                this.finishTaxonomy();
             }.bind(this));
 
             this.anno.on("selectAnnotation", function(annotation) {
                 if (this.currentTaxonomy != annotation.taxonomy) {
                     this.toggleTaxonomy(annotation.taxonomy);
                     // have to use this trick to make it editable..
+                    // (not a cancel: the ontology stays on for the edit)
+                    this.reselectingAnnotation = true;
                     this.anno.selectAnnotation();
                     this.anno.selectAnnotation(annotation);
+                    this.reselectingAnnotation = false;
                 }
             }.bind(this));
 
             this.anno.on("deleteAnnotation", function(annotation) {
                 this.$store.dispatch("imageAnnotations/delete", annotation.id);
+                this.finishTaxonomy(false);
+            }.bind(this));
+
+            this.anno.on("cancelSelected", function() {
+                if (!this.reselectingAnnotation) this.finishTaxonomy(false);
             }.bind(this));
         },
 

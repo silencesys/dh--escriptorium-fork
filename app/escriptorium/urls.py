@@ -25,12 +25,18 @@ urlpatterns = [
     # no trailing slash: APPEND_SLASH would otherwise redirect the probes
     path('health', views.health, name='health'),
     path('health/ready', views.health_ready, name='health-ready'),
+    path('instance/status/', views.instance_status, name='instance-status'),
+    path('instance/status.json', views.instance_status_json, name='instance-status-json'),
     path('admin/', admin.site.urls),
     path('', include('core.urls')),
     path('', include('imports.urls')),
     path('', include('users.urls')),
     path('', include('reporting.urls')),
     path('api/', include('api.urls', namespace='api')),
+    # included at the top level (not inside the 'api' namespace) so that
+    # the 'rest_framework' namespace resolves from DRF's own templates
+    path('api/api-auth/', include('rest_framework.urls',
+                                  namespace='rest_framework')),
     path('captcha/', include('captcha.urls')),
     path('', include('django_prometheus.urls')),
     path('i18n/', include('django.conf.urls.i18n')),

@@ -27,7 +27,7 @@
                         ),
                     }"
                 >
-                    <SearchLargeIcon />
+                    <SearchIcon />
                     <span>Search</span>
                 </button>
 
@@ -56,7 +56,7 @@
                     'escr-globalnav-icon-active': location.href.endsWith('/projects/'),
                 }"
             >
-                <HomeIcon />
+                <ProjectsIcon />
                 <span>Projects</span>
             </a>
             <a
@@ -72,24 +72,12 @@
                 <ModelsIcon />
                 <span>Models</span>
             </a>
-            <a
-                v-if="isAuthenticated && canTrain"
-                v-tooltip="navTip('Training')"
-                href="/training/"
-                aria-label="training page"
-                :class="{
-                    'escr-globalnav-icon': true,
-                    'escr-globalnav-icon-active': location.href.endsWith('/training/'),
-                }"
-            >
-                <TrainIcon />
-                <span>Training</span>
-            </a>
+            <!-- groups (Training, Tasks); collapsed, each opens as a menu beside the rail -->
             <div
-                v-if="isAuthenticated"
+                v-for="group in visibleGroups"
+                :key="group.key"
                 class="escr-nav-group"
             >
-                <!-- collapsed, the group opens as a menu beside the rail -->
                 <VMenu
                     placement="right-start"
                     theme="vertical-menu"
@@ -98,41 +86,40 @@
                     :disabled="!collapsed"
                 >
                     <button
-                        v-tooltip="navTip('Tasks')"
+                        v-tooltip="navTip(group.label)"
                         type="button"
-                        aria-controls="escr-nav-tasks"
-                        :aria-expanded="tasksExpanded ? 'true' : 'false'"
+                        :aria-controls="`escr-nav-${group.key}`"
+                        :aria-expanded="isExpanded(group) ? 'true' : 'false'"
                         :class="{
                             'escr-globalnav-icon': true,
                             'escr-nav-group-toggle': true,
-                            'escr-globalnav-icon-active': !tasksExpanded && tasksPages.some(
-                                (item) => isCurrent(item.href)
-                            ),
+                            'escr-globalnav-icon-active':
+                                !isExpanded(group) && group.pages.some(isCurrent),
                         }"
-                        @click="toggleTasks"
+                        @click="toggleGroup(group)"
                     >
-                        <TasksIcon />
-                        <span>Tasks</span>
+                        <component :is="group.icon" />
+                        <span>{{ group.label }}</span>
                         <ChevronDownIcon
                             :class="{
                                 'escr-nav-chevron': true,
-                                'escr-nav-chevron--open': tasksOpen,
+                                'escr-nav-chevron--open': openGroups[group.key],
                             }"
                         />
                     </button>
                     <template #popper>
                         <p class="escr-nav-flyout-title">
-                            Tasks
+                            {{ group.label }}
                         </p>
                         <ul class="escr-vertical-menu escr-tasks-menu">
                             <li
-                                v-for="item in tasksPages"
+                                v-for="item in group.pages"
                                 :key="item.href"
                             >
                                 <a
                                     :href="item.href"
-                                    :aria-current="isCurrent(item.href) ? 'page' : null"
-                                    :class="{ preselected: isCurrent(item.href) }"
+                                    :aria-current="isCurrent(item) ? 'page' : null"
+                                    :class="{ preselected: isCurrent(item) }"
                                 >
                                     <span>{{ item.label }}</span>
                                 </a>
@@ -141,20 +128,20 @@
                     </template>
                 </VMenu>
                 <ul
-                    v-show="tasksExpanded"
-                    id="escr-nav-tasks"
+                    v-show="isExpanded(group)"
+                    :id="`escr-nav-${group.key}`"
                     class="escr-nav-submenu"
                 >
                     <li
-                        v-for="item in tasksPages"
+                        v-for="item in group.pages"
                         :key="item.href"
                     >
                         <a
                             :href="item.href"
-                            :aria-current="isCurrent(item.href) ? 'page' : null"
+                            :aria-current="isCurrent(item) ? 'page' : null"
                             :class="{
                                 'escr-globalnav-icon': true,
-                                'escr-globalnav-icon-active': isCurrent(item.href),
+                                'escr-globalnav-icon-active': isCurrent(item),
                             }"
                         >
                             <span>{{ item.label }}</span>
@@ -172,7 +159,7 @@
                     'escr-globalnav-icon-active': location.href.endsWith('/profile/teams/'),
                 }"
             >
-                <PeopleIcon />
+                <TeamsIcon />
                 <span>Teams</span>
             </a>
             <!-- actions of the current page (EscrPage passes its EscrSidebar) -->
@@ -255,15 +242,31 @@
                                 <span>Leaderboard</span>
                             </a>
                         </li>
+                        <li v-if="isSuperuser">
+                            <a href="/instance/status/">
+                                <span>Instance Status</span>
+                            </a>
+                        </li>
                         <li v-if="isStaff">
                             <a href="/admin/">
                                 <span>Site Administration</span>
                             </a>
                         </li>
                         <li class="new-section">
-                            <a href="/logout/">
-                                <span>Logout</span>
-                            </a>
+                            <!-- logging out changes state: a POST, not a link -->
+                            <form
+                                method="post"
+                                action="/logout/"
+                            >
+                                <input
+                                    type="hidden"
+                                    name="csrfmiddlewaretoken"
+                                    :value="csrfToken"
+                                >
+                                <button type="submit">
+                                    <span>Logout</span>
+                                </button>
+                            </form>
                         </li>
                     </ul>
                 </template>
@@ -274,7 +277,7 @@
                 aria-label="sign in"
                 class="escr-profile-signin"
             >
-                <ProfileIcon />
+                <SignInIcon />
                 <span>Sign in</span>
             </a>
         </header>
@@ -282,16 +285,17 @@
 </template>
 <script>
 import { Menu as VMenu, VTooltip } from "floating-vue";
-import { PanelLeftClose, PanelLeftOpen } from "lucide";
-import ChevronDownIcon from "../Icons/ChevronDownIcon/ChevronDownIcon.vue";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide";
 import EscrLogo from "../Icons/EscrLogo/EscrLogo.vue";
-import HomeIcon from "../Icons/HomeIcon/HomeIcon.vue";
-import ModelsIcon from "../Icons/ModelsIcon/ModelsIcon.vue";
-import PeopleIcon from "../Icons/PeopleIcon/PeopleIcon.vue";
-import ProfileIcon from "../Icons/ProfileIcon/ProfileIcon.vue";
-import SearchLargeIcon from "../Icons/SearchLargeIcon/SearchLargeIcon.vue";
-import TasksIcon from "../Icons/TasksIcon/TasksIcon.vue";
-import TrainIcon from "../Icons/TrainIcon/TrainIcon.vue";
+import {
+    ModelsIcon,
+    PeopleIcon as TeamsIcon,
+    ProjectsIcon,
+    SearchIcon,
+    SignInIcon,
+    TasksIcon,
+    TrainingIcon,
+} from "../Icons/Lucide/icons";
 import lucideIcon from "../Icons/Lucide/lucideIcon";
 import EscrThemeSwitch from "../ThemeSwitch/ThemeSwitch.vue";
 import "../Breadcrumbs/Breadcrumbs.css";
@@ -301,9 +305,13 @@ import { mapActions, mapState } from "vuex";
 import baseSettings from "./baseSettings";
 import { navState, setNavCollapsed } from "./navState";
 
-const TASKS_OPEN_KEY = "escr-nav-tasks-open";
+// the main menu's icons: all Lucide (Icons/Lucide/icons.js), one stroke and size
+const ChevronDownIcon = lucideIcon(ChevronDown);
 const PanelLeftCloseIcon = lucideIcon(PanelLeftClose);
 const PanelLeftOpenIcon = lucideIcon(PanelLeftOpen);
+
+// an open group stays open across pages (localStorage)
+const groupOpenKey = (key) => `escr-nav-${key}-open`;
 
 export default {
     name: "EscrGlobalNavigation",
@@ -311,22 +319,20 @@ export default {
         ChevronDownIcon,
         EscrLogo,
         EscrThemeSwitch,
-        HomeIcon,
         ModelsIcon,
         PanelLeftCloseIcon,
         PanelLeftOpenIcon,
-        PeopleIcon,
-        ProfileIcon,
-        SearchLargeIcon,
-        TasksIcon,
-        TrainIcon,
+        ProjectsIcon,
+        SearchIcon,
+        SignInIcon,
+        TeamsIcon,
         VMenu,
     },
     directives: {
         tooltip: VTooltip,
     },
     props: {
-        // both default to what the base template says (see baseSettings.js)
+        // all default to what the base template says (see baseSettings.js)
         isAuthenticated: {
             type: Boolean,
             default: () => baseSettings.isAuthenticated,
@@ -335,16 +341,19 @@ export default {
             type: Boolean,
             default: () => baseSettings.searchDisabled,
         },
+        /**
+         * For the logout form. Vue pages that draw the navigation themselves
+         * (EscrPage, the editor) don't pass it: the base template's then.
+         */
+        csrfToken: {
+            type: String,
+            default: () => baseSettings.csrfToken,
+        },
     },
     data() {
         return {
             pageTitle: "",
-            tasksOpen: false,
-            tasksPages: [
-                { href: "/quotas/", label: "My Tasks" },
-                { href: "/downloads/", label: "My Exports" },
-                { href: "/documents/tasks/", label: "Task Monitoring" },
-            ],
+            openGroups: { training: false, tasks: false },
         };
     },
     computed: {
@@ -353,15 +362,40 @@ export default {
             canTrain: (state) => state.user.canTrain,
             isStaff: (state) => state.user.isStaff,
             firstName: (state) => state.user.firstName,
+            isSuperuser: (state) => state.user.isSuperuser,
             username: (state) => state.user.username,
         }),
         /** True when the navigation is narrowed to its icons. */
         collapsed() {
             return navState.collapsed;
         },
-        /** The Tasks pages are listed inline only in the full-width navigation. */
-        tasksExpanded() {
-            return this.tasksOpen && !this.collapsed;
+        /** The menu's groups of pages; Training only for those who may train. */
+        visibleGroups() {
+            const groups = [
+                {
+                    key: "training",
+                    label: "Training",
+                    icon: TrainingIcon,
+                    visible: this.canTrain,
+                    pages: [
+                        { href: "/training/", label: "Train a Model" },
+                        // a run's page belongs to it too
+                        { href: "/training/runs/", label: "Training Runs", prefix: true },
+                    ],
+                },
+                {
+                    key: "tasks",
+                    label: "Tasks",
+                    icon: TasksIcon,
+                    visible: true,
+                    pages: [
+                        { href: "/quotas/", label: "My Tasks" },
+                        { href: "/downloads/", label: "My Exports" },
+                        { href: "/documents/tasks/", label: "Task Monitoring" },
+                    ],
+                },
+            ];
+            return this.isAuthenticated ? groups.filter((group) => group.visible) : [];
         },
         /** First letter of the name, for the profile avatar. */
         initials() {
@@ -374,14 +408,22 @@ export default {
         },
         profilePages() {
             // pages that will trigger the "profile" button to be in the active state
-            return ["/profile/", "/password_change/", "/invite/", "/quotas/instance/"];
+            return ["/profile/", "/password_change/", "/invite/", "/quotas/instance/", "/instance/status/"];
+        },
+    },
+    watch: {
+        // Training shows once we know the user may train: open it on its pages
+        canTrain() {
+            this.openCurrentGroup();
         },
     },
     mounted() {
         this.pageTitle = this.getPageTitle();
-        // open the Tasks group on its own pages, otherwise as the user left it
-        this.tasksOpen = this.tasksPages.some((item) => this.isCurrent(item.href))
-            || localStorage.getItem(TASKS_OPEN_KEY) === "true";
+        // open a group on its own pages, otherwise as the user left it
+        Object.keys(this.openGroups).forEach((key) => {
+            this.openGroups[key] = localStorage.getItem(groupOpenKey(key)) === "true";
+        });
+        this.openCurrentGroup();
         if (this.isAuthenticated) {
             this.fetchCurrentUser();
         }
@@ -394,14 +436,24 @@ export default {
          * Crumb for pages without breadcrumbs: the page's <title> ("eScriptorium - X"),
          * or its first heading when the template kept the default title.
          */
-        isCurrent(href) {
-            return window.location.pathname === href;
+        isCurrent(item) {
+            const path = window.location.pathname;
+            return path === item.href || (item.prefix && path.startsWith(item.href));
         },
-        toggleTasks() {
-            // collapsed, the click opens the Tasks menu instead
+        /** A group's pages are listed inline only in the full-width navigation. */
+        isExpanded(group) {
+            return this.openGroups[group.key] && !this.collapsed;
+        },
+        openCurrentGroup() {
+            this.visibleGroups.forEach((group) => {
+                if (group.pages.some(this.isCurrent)) this.openGroups[group.key] = true;
+            });
+        },
+        toggleGroup(group) {
+            // collapsed, the click opens the group's menu instead
             if (this.collapsed) return;
-            this.tasksOpen = !this.tasksOpen;
-            localStorage.setItem(TASKS_OPEN_KEY, String(this.tasksOpen));
+            this.openGroups[group.key] = !this.openGroups[group.key];
+            localStorage.setItem(groupOpenKey(group.key), String(this.openGroups[group.key]));
         },
         toggleCollapsed() {
             setNavCollapsed(!this.collapsed);

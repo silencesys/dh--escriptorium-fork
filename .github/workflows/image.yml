@@ -96,12 +96,7 @@ jobs:
             -e REDIS_HOST=localhost -e SECRET_KEY=ci \
             --entrypoint python escriptorium:ci manage.py test escr_custom --noinput -v 2
 
-      - name: Check the deploy compose files
-        run: |
-          cp variables.env_example variables.env
-          ESCR_IMAGE=${{ steps.names.outputs.image }}:latest \
-            docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
-
+      # before the pod image: its build reads the cache of the last one
       - name: Log in to the registry
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
@@ -109,6 +104,46 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # the GPU pod's image (deploy/pod): this build's kraken and friends, a
+      # PyTorch most RunPod hosts can run. Built with the docker driver, which
+      # sees the image just loaded; from the last pod image's cache (inline in
+      # it), so its PyTorch layers stay the same ones hosts already have.
+      - name: Build the pod image
+        run: |
+          branch="${GITHUB_REF_NAME//\//-}"
+          docker buildx build --builder default --load -f deploy/pod/Dockerfile \
+            --build-arg SERVER_IMAGE=escriptorium:ci \
+            --cache-from "type=registry,ref=${{ steps.names.outputs.image }}:pod-latest" \
+            --cache-from "type=registry,ref=${{ steps.names.outputs.image }}:pod-${branch}" \
+            --cache-to type=inline \
+            -t escriptorium-pod:ci .
+          docker image ls escriptorium-pod:ci
+          docker history --format '{{.Size}}\t{{.CreatedBy}}' escriptorium-pod:ci | cut -c1-120 | head -12
+
+      # what the pod runs imports, and the packages its pickles need are the server's
+      - name: Check the pod image
+        run: |
+          docker run --rm escriptorium-pod:ci python -c "
+          import torch, torchvision, lightning, requests
+          import kraken.train, kraken.configs, kraken.containers, kraken.lib.arrow_dataset
+          import dfine.model, dfine.configs
+          import runner, bundle
+          assert torch.version.cuda.startswith('12.'), torch.version.cuda
+          print('torch', torch.__version__, 'cuda', torch.version.cuda)
+          "
+          server=$(docker run --rm --entrypoint python escriptorium:ci -c \
+            "import sys; sys.path.insert(0, 'apps/escr_custom/remote'); import bundle; print(bundle.versions_json().decode())")
+          docker run --rm escriptorium-pod:ci python -c \
+            "import sys, bundle; m = bundle.version_mismatch(sys.argv[1]); print(m or 'same as the server'); sys.exit(bool(m))" "$server"
+
+      - name: Check the deploy compose files
+        run: |
+          cp variables.env_example variables.env
+          ESCR_IMAGE=${{ steps.names.outputs.image }}:latest \
+            docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
+          ESCR_IMAGE=${{ steps.names.outputs.image }}:latest COMPOSE_PROFILES=remote-training \
+            docker compose -f docker-compose.yml -f deploy/docker-compose.custom.yml config --quiet
 
       # the same build again, from the cache, now pushed under its tags
       - name: Push
@@ -121,6 +156,18 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION_DATE=${{ steps.names.outputs.version }}
           cache-from: type=gha
+
+      # next to each tag of the server's image, :pod-<tag>
+      - name: Push the pod image
+        if: github.event_name != 'pull_request'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          for tag in $TAGS; do
+            pod="${tag%:*}:pod-${tag##*:}"
+            docker tag escriptorium-pod:ci "$pod"
+            docker push "$pod"
+          done
 
       # what a server needs besides the image, ready to download
       - name: Deploy bundle

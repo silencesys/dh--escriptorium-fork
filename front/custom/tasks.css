@@ -55,6 +55,9 @@ html:has(#main.escr-vue-enabled) .escr-bento {
 html:has(#main.escr-vue-enabled) .escr-tile--activity {
     grid-column: span 2;
 }
+html:has(#main.escr-vue-enabled) .escr-tile--rentals {
+    grid-column: 1 / -1;
+}
 @media (max-width: 1100px) {
     html:has(#main.escr-vue-enabled) .escr-bento {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -105,8 +108,8 @@ html:has(#main.escr-vue-enabled) .escr-tile-icon {
     width: 28px;
     height: 28px;
     border-radius: 8px;
-    background-color: var(--background2);
-    color: var(--text1);
+    background-color: var(--selected-background);
+    color: var(--primary);
 }
 html:has(#main.escr-vue-enabled) .escr-tile-aside {
     margin: 0;
@@ -613,6 +616,100 @@ html:has(#main.escr-vue-enabled) .escr-state--canceled .escr-icon {
     }
 }
 
+/* ---- rented GPUs (RunPod): the cost, then the latest trainings, a row
+   each: name, GPU, progress against the epoch limit, best score, cost ---- */
+html:has(#main.escr-vue-enabled) .escr-rentals {
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 18px;
+}
+html:has(#main.escr-vue-enabled) .escr-rental {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(140px, 1.6fr) 120px 64px;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--divider);
+}
+html:has(#main.escr-vue-enabled) .escr-rental-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-label {
+    overflow: hidden;
+    color: var(--text1);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) a.escr-rental-label:hover {
+    color: var(--primary);
+    text-decoration: none;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-when {
+    flex: none;
+    color: var(--text3);
+    font-size: 12px;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-gpu {
+    overflow: hidden;
+    color: var(--text2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-progress {
+    display: flex;
+    flex-flow: column;
+    gap: 4px;
+    min-width: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-progress .escr-meter {
+    display: block;
+    height: 6px;
+    margin-top: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-epochs {
+    overflow: hidden;
+    color: var(--text2);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) :is(.escr-rental-score, .escr-rental-cost) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) .escr-rental-cost {
+    font-weight: 600;
+}
+@media (max-width: 720px) {
+    html:has(#main.escr-vue-enabled) .escr-rental {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 12px;
+    }
+    html:has(#main.escr-vue-enabled) .escr-rental-progress {
+        grid-column: 1 / -1;
+    }
+}
+/* in the list: a task that trained on RunPod, under its name */
+html:has(#main.escr-vue-enabled) .escr-tasks-sub {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--text3);
+    font-size: 12px;
+    line-height: 16px;
+    text-overflow: ellipsis;
+}
+
 /* ---- a task's page ---- */
 html:has(#main.escr-vue-enabled) .escr-task {
     gap: 0;
@@ -691,6 +788,30 @@ html:has(#main.escr-vue-enabled) .escr-task-fact-hint {
     font-size: 12px;
     font-weight: 400;
     line-height: 16px;
+}
+/* the task trained on RunPod: its facts, then its score per epoch */
+html:has(#main.escr-vue-enabled) .escr-task-rental h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+}
+html:has(#main.escr-vue-enabled) .escr-task-rental-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 12px;
+    color: var(--text2);
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .escr-task-rental-note[data-level="critical"] {
+    color: var(--alert);
+}
+html:has(#main.escr-vue-enabled) .escr-task-rental .escr-task-facts {
+    margin-bottom: 16px;
 }
 html:has(#main.escr-vue-enabled) .escr-task-log h2 {
     margin: 0 0 12px;

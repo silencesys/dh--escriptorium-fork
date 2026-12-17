@@ -123,3 +123,17 @@ html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) h1 {
 html:has(#main.escr-vue-enabled):has(#vue-global-nav > global-navigation[\:is-authenticated="true"]) body.homepage {
     visibility: hidden;
 }
+
+/*
+ * The projects list grows with the page. <main> is what scrolls (it is the
+ * window under the top bar); the page container inside it is as tall as its
+ * content but hides what overflows. Upstream capped the list at 90vh and let it
+ * scroll inside, but the list here doesn't clip (lists.css), so rows "Load
+ * more" added past the cap overflowed it and were cut off, out of <main>'s
+ * reach. Without the cap the list, and so <main>, take its full height.
+ * (The page itself must not become a scroll container: it never overflows,
+ * and would only swallow the wheel meant for <main>.)
+ */
+html:has(#main.escr-vue-enabled) .escr-projects-list .escr-card-table {
+    max-height: none;
+}

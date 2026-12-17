@@ -8,6 +8,7 @@
  * drawn in the one outline style (custom/modals.css sizes them).
  */
 import {
+    BrainCircuit,
     Check,
     ChevronDown,
     CircleCheck,
@@ -17,18 +18,25 @@ import {
     FileCode,
     FileText,
     Folder,
+    FolderOpen,
     Globe,
+    GraduationCap,
     Images,
     Info,
     LayoutGrid,
     List,
+    ListChecks,
+    LogIn,
     Pencil,
     Plus,
     ScrollText,
+    Search,
     ToggleLeft,
     ToggleRight,
     Trash2,
     TriangleAlert,
+    Users,
+    Wrench,
     X,
 } from "lucide";
 import lucideIcon from "./lucideIcon";
@@ -58,3 +66,14 @@ export const FolderIcon = lucideIcon(Folder, "escr-folder-icon");
 export const GridIcon = lucideIcon(LayoutGrid, "escr-grid-icon");
 export const ListIcon = lucideIcon(List, "escr-list-icon");
 export const ManuscriptIcon = lucideIcon(ScrollText, "escr-manuscript-icon");
+
+// the navigation rail: the main menu (GlobalNavigation) and the pages' own
+// items beside it (EscrSidebar actions), in the one outline style
+export const ModelsIcon = lucideIcon(BrainCircuit, "escr-models-icon");
+export const PeopleIcon = lucideIcon(Users, "escr-people-icon");
+export const ProjectsIcon = lucideIcon(FolderOpen, "escr-projects-icon");
+export const SearchIcon = lucideIcon(Search, "escr-search-icon");
+export const SignInIcon = lucideIcon(LogIn, "escr-sign-in-icon");
+export const TasksIcon = lucideIcon(ListChecks, "escr-tasks-icon");
+export const ToolsIcon = lucideIcon(Wrench, "escr-tools-icon");
+export const TrainingIcon = lucideIcon(GraduationCap, "escr-training-icon");

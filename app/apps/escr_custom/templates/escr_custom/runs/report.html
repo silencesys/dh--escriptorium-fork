@@ -1,0 +1,43 @@
+{% load i18n timedelta escr_ui %}
+{% comment %}
+A training's every epoch and its settings, under its summary: on its task's
+page and on the run page of a training without a task report.
+{% endcomment %}
+{% if training.table %}
+<section class="escr-run-epochs" aria-labelledby="escr-run-epochs-{{ training.run.pk }}">
+    <h2 id="escr-run-epochs-{{ training.run.pk }}">{% trans "Every epoch" %}</h2>
+    <div class="escr-run-table-wrap">
+        <table class="table escr-tasks-table escr-run-table">
+            <thead>
+                <tr>
+                    <th class="escr-num">{% trans "Epoch" %}</th>
+                    {% for head in training.table_heads %}<th class="escr-num">{{ head }}</th>{% endfor %}
+                    <th class="escr-num">{% trans "Learning rate" %}</th>
+                    <th class="escr-num">{% trans "Time" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in training.table %}
+                <tr{% if row.best %} class="is-best"{% endif %}>
+                    <td class="escr-num">{{ row.epoch }}{% if row.best %} <span class="escr-run-best" title="{% trans 'Best epoch' %}">{% icon "trophy" 12 %}<span class="sr-only">{% trans "best" %}</span></span>{% endif %}</td>
+                    {% for value in row.values %}<td class="escr-num">{% if value %}{{ value }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>{% endfor %}
+                    <td class="escr-num">{% if row.lr is not None %}{{ row.lr|stringformat:".2g" }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td class="escr-num">{% if row.seconds %}{{ row.seconds|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if training.settings %}
+<section class="escr-run-settings" aria-labelledby="escr-run-settings-{{ training.run.pk }}">
+    <h2 id="escr-run-settings-{{ training.run.pk }}">{% icon "sliders-horizontal" 16 %}{% trans "Settings" %}</h2>
+    <dl>
+        {% for label, value in training.settings %}
+        <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+    </dl>
+</section>
+{% endif %}

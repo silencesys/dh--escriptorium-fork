@@ -75,7 +75,7 @@
 <script>
 import { mapMutations, mapState } from "vuex";
 import { Menu as VMenu } from "floating-vue";
-import ChevronDownIcon from "../Icons/ChevronDownIcon/ChevronDownIcon.vue";
+import { ChevronDownIcon } from "../Icons/Lucide/icons";
 import EscrButton from "../Button/Button.vue";
 import TranscribeIcon from "../Icons/TranscribeIcon/TranscribeIcon.vue";
 import "./TranscriptionSelector.css";

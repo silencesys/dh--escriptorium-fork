@@ -195,6 +195,8 @@
             :has-points-selection="hasPointsSelection"
             :is-drawing="(segmenter && segmenter.isDrawing) || false"
             :line-numbering-enabled="(segmenter && segmenter.showLineNumbers) || false"
+            :shapes-hidden="(segmenter && segmenter.shapesHidden) || false"
+            :on-toggle-shapes="onToggleShapes"
             :on-change-mode="onChangeMode"
             :on-change-selection-type="onChangeType"
             :on-delete="onDelete"
@@ -358,8 +360,31 @@
                         />
                     </svg>
                 </div>
+                <!-- new UI: the image while it's segmented or transcribed -->
+                <PartTaskScan v-if="!legacyModeEnabled" />
             </div>
         </div>
+        <!-- new UI: right click on the lines or regions -->
+        <SegContextMenu
+            v-if="contextMenu"
+            :x="contextMenu.x"
+            :y="contextMenu.y"
+            :mode="segmenter.mode"
+            :selection="segmenter.selection"
+            :can-split="canSplitHere"
+            :selection-is-linked="selectionIsLinked"
+            :selection-is-unlinked="selectionIsUnlinked"
+            :has-points-selection="hasPointsSelection"
+            :selected-type="selectedType"
+            :on-change-type="onChangeType"
+            :on-delete="onDelete"
+            :on-join="onJoin"
+            :on-link="onLink"
+            :on-reverse="onReverse"
+            :on-split="onSplitHere"
+            :on-unlink="onUnlink"
+            @close="contextMenu = null"
+        />
     </div>
 </template>
 
@@ -374,6 +399,8 @@ import SegRegion from "./SegRegion.vue";
 import SegLine from "./SegLine.vue";
 import SegmentationToolbar from "./SegmentationToolbar/SegmentationToolbar.vue";
 import Help from "./Help.vue";
+import PartTaskScan from "./PartTaskScan/PartTaskScan.vue";
+import SegContextMenu from "./SegContextMenu/SegContextMenu.vue";
 import { Segmenter } from "../../src/baseline.editor.js";
 import { withRetry } from "../../src/editor/util/retry.js";
 
@@ -383,6 +410,8 @@ export default Vue.extend({
         segregion: SegRegion,
         help: Help,
         DetachableToolbar,
+        PartTaskScan,
+        SegContextMenu,
         SegmentationToolbar,
     },
     mixins: [BasePanel],
@@ -404,6 +433,8 @@ export default Vue.extend({
             autoOrder: userProfile.get("autoOrder", true),
             toolbarDetached: false,
             toolbarDragging: false,
+            // new UI right-click menu: { x, y, point } while open
+            contextMenu: null,
             toolbarPosition: {
                 x: 16,
                 y: 96,
@@ -460,6 +491,16 @@ export default Vue.extend({
         /**
          * Return true if there are any segments selected.
          */
+        /** The right-click menu's line can be split where it was clicked. */
+        canSplitHere() {
+            const lines = this.segmenter?.selection?.lines || [];
+            return Boolean(
+                this.contextMenu &&
+                this.segmenter.mode === "lines" &&
+                lines.length === 1 &&
+                this.segmenter.splitLocation(lines[0], this.contextMenu.point)
+            );
+        },
         hasPointsSelection() {
             return this.segmenter?.selection?.segments?.length !== 0 || false;
         },
@@ -510,6 +551,10 @@ export default Vue.extend({
         activeTool: function (tool, _) {
             // set active tool on segmenter
             this.segmenter.activeTool = tool;
+            // drawing on hidden lines and regions: show them again
+            if (["add-lines", "add-regions", "cut"].includes(tool) && this.segmenter.shapesHidden) {
+                this.segmenter.setShapesHidden(false);
+            }
 
             // handle other per-tool state requirements
             if (tool === "cut") {
@@ -523,7 +568,7 @@ export default Vue.extend({
         },
         disabled: function (isDisabled, _) {
             // pass disabled state along to segmenter to prevent keyboard shortcuts
-            this.segmenter.setDisabled(isDisabled);
+            this.segmenter.setDisabled(isDisabled || this.blockShortcuts);
         },
         "$store.state.parts.loaded": function (isLoaded, wasLoaded) {
             if (isLoaded === true) {
@@ -556,7 +601,8 @@ export default Vue.extend({
         },
         "$store.state.document.blockShortcuts": function(n, o) {
             // make sure the segmenter does not trigger keyboard shortcuts either
-            this.segmenter.disableShortcuts = n;
+            // (closing a modal doesn't re-enable them on a disabled panel)
+            this.segmenter.disableShortcuts = n || this.disabled;
         },
         // watch the token (not the pk) so re-selecting the same element (e.g. clicking the
         // same row twice in the Elements panel) still re-triggers selection: a click outside
@@ -627,6 +673,8 @@ export default Vue.extend({
                         ...typeColors(this.$store.state.document.types.lines),
                     },
                     newUiEnabled: !this.legacyModeEnabled,
+                    // e.g. opened on an image that's being segmented (watched below after)
+                    disableShortcuts: this.disabled || this.blockShortcuts,
                     toolbar: this.$refs["segmentation-toolbar"]?.$el,
                     detachableToolbar: this.$refs["detachable-toolbar"]?.$el,
                     toolbarSubmenuIds: [
@@ -641,8 +689,10 @@ export default Vue.extend({
                 this.currentMode = this.segmenter.mode;
                 this.$store.commit("document/setSegmentationMode", this.currentMode);
                 const origSetMode = this.segmenter.setMode.bind(this.segmenter)
-                this.segmenter.setMode = (mode) => {
-                    origSetMode(mode)
+                this.segmenter.setMode = (requested) => {
+                    origSetMode(requested)
+                    // the new UI has no masks mode: masks are edited in lines mode
+                    const mode = this.segmenter.mode
                     this.currentMode = mode
                     this.$store.commit("document/setSegmentationMode", mode);
                     if (mode !== 'regions' && this.regionLabels) {
@@ -653,6 +703,10 @@ export default Vue.extend({
                 // we need to move the baseline editor canvas up one tag so that it doesn't get caught by wheelzoom.
                 let canvas = this.segmenter.canvas;
                 canvas.parentNode.parentNode.appendChild(canvas);
+                // new UI: right click opens the selection's menu, not the browser's
+                if (!this.legacyModeEnabled) {
+                    canvas.addEventListener("contextmenu", this.onCanvasContextMenu);
+                }
 
                 // already mounted with a part = opening the panel after page load
                 if (this.$store.state.parts.loaded) {
@@ -832,7 +886,7 @@ export default Vue.extend({
         document.addEventListener(
             "keyup",
             function (ev) {
-                if (!this.blockShortcuts && ev.ctrlKey) {
+                if (!this.blockShortcuts && !this.disabled && ev.ctrlKey) {
                     if (ev.key.toLowerCase() == "z") this.undo();
                     if (ev.key.toLowerCase() == "y") this.redo();
                 }
@@ -894,8 +948,12 @@ export default Vue.extend({
         updateZoom(zoom) {
             // might not be mounted yet
             if (this.segmenter && this.$img.complete) {
-                this.segmenter.canvas.style.top = zoom.pos.y + "px";
-                this.segmenter.canvas.style.left = zoom.pos.x + "px";
+                // new UI: the canvas stays over the visible panel, refresh() maps
+                // the zoomed image onto it (see Segmenter.fitViewToPanel)
+                if (!this.segmenter.newUiEnabled) {
+                    this.segmenter.canvas.style.top = zoom.pos.y + "px";
+                    this.segmenter.canvas.style.left = zoom.pos.x + "px";
+                }
                 this.segmenter.refresh();
             }
         },
@@ -1248,9 +1306,9 @@ export default Vue.extend({
             }
         },
         /**
-         * Change the mode between lines, regions, and masks.
+         * Change the mode between lines (with their masks) and regions.
          *
-         * @param {String} value One of "lines", "regions", or "masks"
+         * @param {String} value "lines" or "regions"
          */
         onChangeMode(value) {
             this.segmenter.setMode(value);
@@ -1266,6 +1324,27 @@ export default Vue.extend({
             this.segmenter.purgeSelection();
             const element = elements.find((e) => e.context.pk === pk);
             if (element) element.select();
+        },
+        /**
+         * Hide or show the lines, masks and regions.
+         */
+        onToggleShapes() {
+            this.segmenter.setShapesHidden(!this.segmenter.shapesHidden);
+        },
+        /**
+         * New UI right click on the canvas: the menu of what's under the
+         * pointer (selecting it) or of the selection.
+         */
+        onCanvasContextMenu(event) {
+            event.preventDefault();
+            if (this.disabled || this.isWorking) return;
+            const point = this.segmenter.contextMenuAt(event);
+            this.contextMenu = point ? { x: event.clientX, y: event.clientY, point } : null;
+        },
+        /** Split the right-clicked line where it was clicked. */
+        onSplitHere() {
+            const line = this.segmenter.selection.lines[0];
+            if (line && this.contextMenu) this.segmenter.splitLineAt(line, this.contextMenu.point);
         },
         /**
          * Turn line numbering on and off.

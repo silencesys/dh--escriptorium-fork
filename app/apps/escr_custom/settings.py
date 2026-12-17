@@ -8,8 +8,75 @@ Select them with the environment variable
 for every service (web, channelserver, celery workers). Upstream's entry
 points only set a default, so nothing in their code changes.
 """
+import os
+
 from escriptorium.settings import *  # noqa: F401,F403
-from escriptorium.settings import INSTALLED_APPS
+from escriptorium.settings import INSTALLED_APPS, KRAKEN_TRAINING_BATCH_SIZE_VGSL
 
 INSTALLED_APPS = [*INSTALLED_APPS, 'escr_custom']
+
+# VGSL recognition trains in batches of 8 (our best results; kraken's default
+# is 1). The variable still sizes it otherwise, and wins over
+# KRAKEN_TRAINING_BATCH_SIZE, which then only applies to other architectures.
+KRAKEN_TRAINING_BATCH_SIZE_VGSL = KRAKEN_TRAINING_BATCH_SIZE_VGSL or 8
+
+# the largest batch size one training may choose (training page, "Custom")
+KRAKEN_TRAINING_BATCH_SIZE_MAX = int(os.getenv('KRAKEN_TRAINING_BATCH_SIZE_MAX', 64))
 ROOT_URLCONF = 'escr_custom.urls'
+
+# ---- training on a rented GPU (escr_custom/remote) -----------------------
+# A training sent to RunPod gets a pod of its own (one GPU, see RUNPOD_GPUS) that is
+# terminated when the training ends. See deploy/README.md.
+#
+# Not secret, every service: offers the choice in the training page.
+REMOTE_TRAINING = os.getenv('REMOTE_TRAINING', '') == 'runpod'
+# the address the pod reaches this server at, e.g. https://escriptorium.example.org
+REMOTE_TRAINING_SERVER_URL = os.getenv('REMOTE_TRAINING_SERVER_URL', '').rstrip('/')
+# trainings one user may have queued or running on RunPod at once (the
+# remote-training worker's concurrency caps them for everyone)
+REMOTE_TRAINING_PER_USER = int(os.getenv('REMOTE_TRAINING_PER_USER', 1))
+# a pod is stopped by RunPod itself after this long, whatever happens here
+REMOTE_TRAINING_MAX_HOURS = float(os.getenv('REMOTE_TRAINING_MAX_HOURS', 12))
+# the pod has this long to download the image and claim its work
+REMOTE_TRAINING_START_MINUTES = float(os.getenv('REMOTE_TRAINING_START_MINUTES', 30))
+# without word from the pod for this long, the training has failed
+REMOTE_TRAINING_SILENCE_MINUTES = float(os.getenv('REMOTE_TRAINING_SILENCE_MINUTES', 15))
+# precision on the GPU (Lightning's names, e.g. bf16-mixed); empty keeps
+# KRAKEN_TRAINING_PRECISION
+REMOTE_TRAINING_PRECISION = os.getenv('REMOTE_TRAINING_PRECISION', '')
+# data loading workers on the pod
+REMOTE_TRAINING_LOAD_THREADS = int(os.getenv('REMOTE_TRAINING_LOAD_THREADS', 4))
+
+# Secret: only for the remote-training worker and the reaper (runpod.env, see
+# deploy/README.md), never for web. Never sent to a pod, a browser or a log.
+RUNPOD_API_KEY = os.getenv('RUNPOD_API_KEY', '')
+
+
+def pod_image(server_image):
+    """The pod image built with a server image (deploy/pod/Dockerfile): the same
+    repository, its tag prefixed with pod-."""
+    repository, colon, tag = (server_image or '').rpartition(':')
+    if not colon or '/' in tag or '@' in server_image:
+        return ''  # no tag (or a digest): RUNPOD_IMAGE must be given
+    return f'{repository}:pod-{tag}'
+
+
+# the pod's image: by default the one built with this deployment's (ESCR_IMAGE)
+RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '') or pod_image(os.getenv('ESCR_IMAGE', ''))
+# RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
+RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
+# where the pod may run, tried in this order: SECURE (RunPod's own data
+# centers) and/or COMMUNITY (hosts run by others), e.g. "SECURE,COMMUNITY"
+RUNPOD_CLOUD = os.getenv('RUNPOD_CLOUD', 'SECURE')
+# lowest CUDA version of the pod's host: the pod image's PyTorch is built for
+# CUDA 12.6 (deploy/pod/Dockerfile), "" accepts any host
+RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.6')
+RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
+# the GPUs a training may get, in order of preference: the first one RunPod
+# has free. Names as RunPod's catalog has them, without "NVIDIA"/"GeForce".
+RUNPOD_GPUS = [name.strip() for name in os.getenv(
+    'RUNPOD_GPUS', 'RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090'
+).split(',') if name.strip()]
+# names our pods start with; the reaper terminates pods so named that no
+# training of this server owns. Give each deployment sharing an account its own.
+RUNPOD_POD_PREFIX = os.getenv('RUNPOD_POD_PREFIX', 'escr-train')

@@ -1,5 +1,6 @@
 import json
 
+from django.conf import settings
 from django.contrib.auth.models import Group
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -48,6 +49,12 @@ class DocumentTestCase(TestCase):
         with self.assertNumQueries(19):
             resp = self.client.get(uri)
             self.assertEqual(resp.status_code, 200)
+
+    def test_create_anonymous_redirects_to_login(self):
+        uri = reverse('document-create', kwargs={'slug': self.project.slug})
+        resp = self.client.get(uri)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(settings.LOGIN_URL, resp.url)
 
     def test_create(self):
         self.assertEqual(Document.objects.count(), 4)  # 4 created in setup
@@ -112,7 +119,7 @@ class DocumentTestCase(TestCase):
         })
 
         self.assertEqual(resp.status_code, 200)
-        self.assertFormError(resp, 'import_form', 'file', 'This field is required.')
+        self.assertFormError(resp.context['import_form'], 'file', 'This field is required.')
 
     def test_import_ontology_not_json_or_yaml_file(self):
         self.client.force_login(self.user)
@@ -123,7 +130,7 @@ class DocumentTestCase(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertFormError(
-            resp, 'import_form', 'file',
+            resp.context['import_form'], 'file',
             'File extension “xml” is not allowed. Allowed extensions are: json, yaml, yml.'
         )
 
@@ -429,3 +436,44 @@ class OcrModelRightsTestCase(TestCase):
 
         self.client.post(self.delete_url())
         self.assertFalse(OcrModelRight.objects.filter(pk=self.right.pk).exists())
+
+
+class UserModelsTestCase(TestCase):
+    def setUp(self):
+        self.factory = CoreFactory()
+        self.user = self.factory.make_user()
+
+    def make_model(self, name, **kwargs):
+        return OcrModel.objects.create(name=name, owner=self.user,
+                                       job=OcrModel.MODEL_JOB_RECOGNIZE,
+                                       file_size=0, **kwargs)
+
+    def test_a_model_in_training_is_listed_before_it_has_a_file(self):
+        training = self.make_model('in training', training=True)
+        failed = self.make_model('failed training')
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('user-models'))
+        self.assertEqual(response.status_code, 200)
+        listed = list(response.context['page_obj'])
+        self.assertIn(training, listed)
+        self.assertNotIn(failed, listed)
+        self.assertContains(response, 'cancel-training')
+
+    def test_epochs_of_a_failed_training_are_listed(self):
+        failed = self.make_model('failed training')
+        failed.new_version(file='models/failed/checkpoint_epoch=0.ckpt')
+        failed.save()
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('user-models'))
+        self.assertIn(failed, response.context['page_obj'])
+        self.assertContains(response, 'models/failed/checkpoint_epoch%3D0.ckpt')
+
+
+class ThirdPartyTestCase(TestCase):
+    def test_pages_do_not_contact_google_fonts(self):
+        # the fonts are served by the app (front/fonts)
+        for name in ('home', 'credits', 'contributors'):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, 'fonts.googleapis.com')
+            self.assertNotContains(response, 'fonts.gstatic.com')

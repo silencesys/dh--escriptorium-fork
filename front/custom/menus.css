@@ -36,6 +36,22 @@ html:has(#main.escr-vue-enabled) .escr-vertical-menu :is(button, a) {
     white-space: nowrap;
     transition: none;
 }
+/* a menu item that posts (Logout): a form's button, drawn as its links */
+html:has(#main.escr-vue-enabled) .escr-vertical-menu form {
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-vertical-menu form button {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-weight: 400;
+    text-align: left;
+    cursor: pointer;
+}
 html:has(#main.escr-vue-enabled) .escr-vertical-menu :is(svg, .escr-menuitem-icon) {
     flex: none;
     width: 16px;

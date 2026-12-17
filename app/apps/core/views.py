@@ -19,7 +19,7 @@ from django.http import (
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.functional import cached_property
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy as _
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -528,6 +528,9 @@ class CreateDocument(LoginRequiredMixin, SuccessMessageMixin, DocumentMixin, Cre
         return context
 
     def dispatch(self, request, *args, **kwargs):
+        # LoginRequiredMixin only checks in its own dispatch, after this query
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
         try:
             self.project = (Project.objects
                             .for_user_write(self.request.user)
@@ -910,7 +913,12 @@ class UserModels(LoginRequiredMixin, PerPageMixin, ListView):
 
     def get_queryset(self):
         user = self.request.user
-        models = OcrModel.objects.exclude(file="").for_user_read(user)
+        # a model without a file is left out, unless it is being trained (a
+        # training writes the file at its end) or has epochs to download from
+        # a training which was not completed
+        models = OcrModel.objects.filter(
+            ~Q(file="") | Q(training=True) | ~Q(versions=[])
+        ).for_user_read(user)
 
         script_filter = self.request.GET.get('script_filter', '')
         if script_filter:

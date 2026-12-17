@@ -3,11 +3,16 @@ Training a model on a collection with options: upstream's collection
 training endpoints (api/views.py, VirtualCollectionViewSet.train_recognizer
 and train_segmenter), plus the options, which travel with upstream's own
 task to the worker (see hooks.py).
+
+`target: "runpod"` sends the training to a rented GPU instead: the same task,
+queued for our remote-training worker, whose fit runs on a pod of its own
+(escr_custom/remote).
 """
 import inspect
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
+from escr_custom.remote.models import RemoteTrainingJob
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -29,12 +34,37 @@ from .options import (
     SEGMENTATION,
     TrainingOptionsSerializer,
     kraken_defaults,
+    max_batch_size,
 )
+
+REMOTE_QUEUE = 'remote-gpu'
 
 JOBS = {
     RECOGNITION: (CollectionRecognizeSerializer, 'train_from_collection'),
     SEGMENTATION: (CollectionSegmentSerializer, 'segtrain_from_collection'),
 }
+
+
+def remote_offered():
+    """Whether the training page may offer RunPod (the worker has the key)."""
+    return bool(settings.REMOTE_TRAINING and settings.REMOTE_TRAINING_SERVER_URL
+                and hooks.available())
+
+
+def remote_info(user):
+    if not remote_offered():
+        return {'available': False}
+    return {
+        'available': True,
+        'provider': 'runpod',
+        # one GPU: its name; several: "GPU", the first free of gpus
+        'gpu': settings.RUNPOD_GPUS[0] if len(settings.RUNPOD_GPUS) == 1 else 'GPU',
+        'gpus': settings.RUNPOD_GPUS,
+        'max_hours': settings.REMOTE_TRAINING_MAX_HOURS,
+        'per_user': settings.REMOTE_TRAINING_PER_USER,
+        'active': RemoteTrainingJob.objects.filter(user=user)
+                                           .exclude(status__in=RemoteTrainingJob.FINAL).count(),
+    }
 
 
 def _trainer_defaults():
@@ -56,6 +86,10 @@ def _effective_defaults(job, architecture=None):
         # upstream passes the config's limits to the trainer, and stops early
         epochs, min_epochs = train['epochs'], train['min_epochs']
         train = {**train, 'quit': 'early'}
+    if job == RECOGNITION:
+        # the batch size upstream's task uses: the server's, or the config's
+        train = {**train, 'batch_size': tasks.recognition_batch_size(architecture)
+                 or train.get('batch_size')}
     return {
         **{k: v for k, v in train.items() if k != 'spec'},
         'epochs': epochs,
@@ -79,6 +113,8 @@ class TrainingInfoView(APIView):
                 'normalization': NORMALIZATIONS,
                 'architecture': list(ARCHITECTURES),
             },
+            'limits': {'batch_size': max_batch_size()},
+            'remote': remote_info(request.user),
             'defaults': {
                 RECOGNITION: {
                     name: _effective_defaults(RECOGNITION, arch)
@@ -100,7 +136,7 @@ class CollectionTrainingView(APIView):
             return Response({'options': ['Training options are not available on this server.']},
                             status=status.HTTP_503_SERVICE_UNAVAILABLE)
         collection = get_object_or_404(VirtualCollection.objects.filter(owner=request.user), pk=pk)
-        data = {k: v for k, v in request.data.items() if k != 'options'}
+        data = {k: v for k, v in request.data.items() if k not in ('options', 'target')}
 
         # the options first, so nothing is created for a refused request
         options = TrainingOptionsSerializer(
@@ -110,15 +146,44 @@ class CollectionTrainingView(APIView):
         if not options.is_valid():
             return Response({'options': options.errors}, status=status.HTTP_400_BAD_REQUEST)
 
+        target = request.data.get('target') or 'server'
+        if target not in ('server', 'runpod'):
+            return Response({'target': ['Either "server" or "runpod".']},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if target == 'runpod':
+            if not remote_offered():
+                return Response({'target': ['Training on RunPod is not set up on this server.']},
+                                status=status.HTTP_400_BAD_REQUEST)
+            active = (RemoteTrainingJob.objects.filter(user=request.user)
+                      .exclude(status__in=RemoteTrainingJob.FINAL).count())
+            if active >= settings.REMOTE_TRAINING_PER_USER:
+                return Response({'target': [
+                    f'You already have {active} training(s) on RunPod: wait for '
+                    f'{"it" if active == 1 else "them"} to end.']},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS)
+
         serializer_class, task_name = JOBS[self.job]
         serializer = serializer_class(data=data, context={'request': request, 'collection': collection})
         serializer.is_valid(raise_exception=True)
         serializer.process()
-        getattr(tasks, task_name).delay(
-            model_pk=serializer.model.pk,
-            collection_pk=collection.pk,
-            task_group_pk=serializer.task_group.pk,
-            user_pk=request.user.pk,
-            **{hooks.OPTIONS_KWARG: options.validated_data},
-        )
-        return Response({'status': 'training queued', 'model_id': serializer.model.pk})
+        kwargs = {
+            'model_pk': serializer.model.pk,
+            'collection_pk': collection.pk,
+            'task_group_pk': serializer.task_group.pk,
+            'user_pk': request.user.pk,
+            hooks.OPTIONS_KWARG: options.validated_data,
+        }
+        task = getattr(tasks, task_name)
+        if target == 'runpod':
+            job = RemoteTrainingJob.objects.create(user=request.user, model=serializer.model)
+            kwargs[hooks.REMOTE_KWARG] = {'job': job.pk}
+            try:
+                result = task.apply_async(kwargs=kwargs, queue=REMOTE_QUEUE)
+            except Exception:
+                job.delete()  # nothing was queued: it mustn't count against the user
+                raise
+            RemoteTrainingJob.objects.filter(pk=job.pk).update(task_id=result.id)
+        else:
+            task.delay(**kwargs)
+        return Response({'status': 'training queued', 'model_id': serializer.model.pk,
+                         'target': target})

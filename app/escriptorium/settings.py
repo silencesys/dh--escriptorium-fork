@@ -51,6 +51,9 @@ ALLOWED_HOSTS = ['*']
 ASGI_APPLICATION = "escriptorium.asgi.application"
 
 INSTALLED_APPS = [
+    # first: since channels 4, daphne's runserver is what serves the websockets
+    # in development (channels no longer replaces the runserver command)
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -97,6 +100,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django_prometheus.middleware.PrometheusAfterMiddleware',
     'escriptorium.middleware.AccountExpiryMiddleware',
+    'escriptorium.middleware.ActiveUserMiddleware',
 ]
 
 PROMETHEUS_EXPORT_MIGRATIONS = False
@@ -183,7 +187,6 @@ LOGOUT_REDIRECT_URL = '/'
 LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'UTC'
 USE_I18N = True
-USE_L10N = True
 USE_TZ = True
 ESC_LANGUAGES = os.getenv('ESC_LANGUAGES', 'en').split(',')
 LANGUAGES = [
@@ -288,6 +291,37 @@ CHANNEL_LAYERS = {
         },
     },
 }
+# Instance status page (/instance/status/, superusers): thresholds of its
+# amber / red indicators, see escriptorium/status.py
+INSTANCE_STATUS = {
+    # Redis keys of the active users and open pages
+    'redis_prefix': os.getenv('INSTANCE_STATUS_REDIS_PREFIX', 'status:'),
+    # data collected at most once per this many seconds
+    'cache_seconds': int(os.getenv('INSTANCE_STATUS_CACHE_SECONDS', 20)),
+    # how long Celery workers have to answer
+    'inspect_timeout': float(os.getenv('INSTANCE_STATUS_INSPECT_TIMEOUT', 1.0)),
+    # a backing service check slower than this is a warning
+    'slow_check_ms': int(os.getenv('INSTANCE_STATUS_SLOW_CHECK_MS', 500)),
+    # age of the oldest queued task
+    'queued_warning_s': int(os.getenv('INSTANCE_STATUS_QUEUED_WARNING_S', 10 * 60)),
+    'queued_error_s': int(os.getenv('INSTANCE_STATUS_QUEUED_ERROR_S', 60 * 60)),
+    # a task running longer than this is a warning (trainings on the gpu queue)
+    'running_warning_s': int(os.getenv('INSTANCE_STATUS_RUNNING_WARNING_S', 3 * 3600)),
+    'running_gpu_warning_s': int(os.getenv('INSTANCE_STATUS_RUNNING_GPU_WARNING_S', 24 * 3600)),
+    # queued / running reports older than this are counted as stale, not as stuck
+    'task_window_days': int(os.getenv('INSTANCE_STATUS_TASK_WINDOW_DAYS', 7)),
+    # share of the tasks ended in the last hour that crashed, once at least min_tasks ended
+    'crash_rate_warning': float(os.getenv('INSTANCE_STATUS_CRASH_RATE_WARNING', 0.2)),
+    'crash_rate_error': float(os.getenv('INSTANCE_STATUS_CRASH_RATE_ERROR', 0.5)),
+    'crash_rate_min_tasks': int(os.getenv('INSTANCE_STATUS_CRASH_RATE_MIN_TASKS', 5)),
+    # space used on MEDIA_ROOT, percent
+    'disk_warning_percent': float(os.getenv('INSTANCE_STATUS_DISK_WARNING_PERCENT', 85)),
+    'disk_error_percent': float(os.getenv('INSTANCE_STATUS_DISK_ERROR_PERCENT', 95)),
+}
+# lets an external monitor read /instance/status.json with an
+# 'Authorization: Bearer <token>' header; empty: superusers only
+INSTANCE_STATUS_TOKEN = os.getenv('INSTANCE_STATUS_TOKEN', '')
+
 # fixes https://github.com/django/channels/issues/1240:
 DATA_UPLOAD_MAX_MEMORY_SIZE = 150 * 1024 * 1024  # value in bytes (so 150Mb)
 
@@ -325,6 +359,16 @@ WEBPACK_LOADER = {
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    # easy-thumbnails >= 2.9 reads its storage from this alias, and falls back
+    # to 'default' without it. The thumbnails it already knows are recorded
+    # with a hash of this class: another class would orphan them (they would
+    # stay on disk when their image is deleted).
+    'easy_thumbnails': {'BACKEND': 'easy_thumbnails.storage.ThumbnailFileSystemStorage'},
+}
 
 LOGGING = {
     'version': 1,
@@ -462,6 +506,9 @@ KRAKEN_TRAINING_BATCH_SIZE = _int_env('KRAKEN_TRAINING_BATCH_SIZE')
 KRAKEN_TRAINING_BATCH_SIZE_VGSL = _int_env('KRAKEN_TRAINING_BATCH_SIZE_VGSL')
 KRAKEN_TRAINING_BATCH_SIZE_PPOCR = _int_env('KRAKEN_TRAINING_BATCH_SIZE_PPOCR')
 KRAKEN_TRAINING_BATCH_SIZE_DFINE = _int_env('KRAKEN_TRAINING_BATCH_SIZE_DFINE')
+# a fixed number of epochs for every training, instead of kraken's early stopping
+# (the nightly end-to-end job sets it to keep its trainings short)
+KRAKEN_TRAINING_EPOCHS = _int_env('KRAKEN_TRAINING_EPOCHS')
 KRAKEN_INFERENCE_DEVICE = os.getenv('KRAKEN_INFERENCE_DEVICE', 'cpu')
 
 REST_FRAMEWORK = {

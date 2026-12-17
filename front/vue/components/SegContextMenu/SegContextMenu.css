@@ -1,0 +1,44 @@
+/*
+ * The segmentation canvas's right-click menu: the same surface as the app's
+ * other menus (custom/menus.css), placed where the page was clicked.
+ */
+.escr-seg-context-menu {
+    position: fixed;
+    z-index: var(--menu-z, 1000);
+    padding: 4px;
+    background: var(--background1);
+    border: 1px solid var(--divider);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 24px rgb(0 0 0 / 12%);
+}
+.escr-seg-context-menu .escr-vertical-menu button {
+    width: 100%;
+}
+/* shortcuts and the submenu chevron at the end of the row */
+.escr-seg-context-menu kbd {
+    margin-left: auto;
+    padding: 0 0 0 16px;
+    background: none;
+    box-shadow: none;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text3);
+}
+.escr-seg-context-menu .escr-vertical-menu svg.escr-seg-context-next {
+    margin-left: auto;
+}
+.escr-seg-context-menu .escr-check-off {
+    visibility: hidden;
+}
+/* deleting: red text, the hover stays the menu's own */
+.escr-seg-context-menu .escr-vertical-menu button.escr-seg-context-danger,
+.escr-seg-context-menu .escr-vertical-menu button.escr-seg-context-danger svg {
+    color: var(--alert);
+}
+/* the submenu's title, under its Back row */
+.escr-seg-context-menu .escr-seg-context-heading {
+    padding: 6px 10px 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text3);
+}

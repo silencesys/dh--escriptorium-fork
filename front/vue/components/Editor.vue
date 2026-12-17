@@ -60,6 +60,7 @@
             :on-cancel="closeDeleteTranscriptionModal"
             :on-confirm="deleteTranscription"
         />
+        <EditorTaskModals v-if="!legacyModeEnabled" />
         <TranscriptionModal
             v-if="!legacyModeEnabled && editedLine"
             :legacy-mode-enabled="legacyModeEnabled"
@@ -77,6 +78,7 @@ import Alerts from "./Toast/ToastGroup.vue";
 import ConfirmModal from "./ConfirmModal/ConfirmModal.vue";
 import CopyTranscriptionModal from "./CopyTranscriptionModal/CopyTranscriptionModal.vue";
 import EditorNavigation from "./EditorNavigation/EditorNavigation.vue";
+import EditorTaskModals from "./EditorTaskModals/EditorTaskModals.vue";
 import ElementDetailsModal from "./ElementDetailsModal/ElementDetailsModal.vue";
 import ExtraInfo from "./ExtraInfo.vue";
 import ExtraNav from "./ExtraNav.vue";
@@ -95,6 +97,7 @@ export default {
         CopyTranscriptionModal,
         ElementDetailsModal,
         EditorNavigation,
+        EditorTaskModals,
         ExtraInfo,
         ExtraNav,
         OntologyModal,
@@ -246,9 +249,42 @@ export default {
             msgSocket.addEventListener("open", function() {
                 msgSocket.send(msg);
             });
+            // Cmd/Ctrl+S: everything saves by itself; say so instead of the
+            // browser saving the page (capture: before the panels' shortcuts)
+            document.addEventListener("keydown", this.onSaveShortcut, true);
         }
     },
+    beforeDestroy() {
+        document.removeEventListener("keydown", this.onSaveShortcut, true);
+    },
     methods: {
+        /**
+         * New UI Cmd/Ctrl+S: commits what's being typed (a line's input saves
+         * on change, the diplomatic panel on a delay), then says it's saved.
+         */
+        onSaveShortcut(event) {
+            if (
+                !(event.metaKey || event.ctrlKey) ||
+                event.altKey ||
+                (event.key || "").toLowerCase() !== "s"
+            ) return;
+            event.preventDefault();
+            if (event.repeat) return;
+            const field = document.activeElement;
+            if (field && ["INPUT", "TEXTAREA"].includes(field.tagName)) {
+                const change = document.createEvent("HTMLEvents");
+                change.initEvent("change", true, false);
+                field.dispatchEvent(change);
+            }
+            const saveNow = document.createEvent("CustomEvent");
+            saveNow.initCustomEvent("escr:save-now", false, false, null);
+            document.dispatchEvent(saveNow);
+            // one toast at a time, however often it's pressed
+            const now = Date.now();
+            if (now - (this.lastSaveToast || 0) < 3000) return;
+            this.lastSaveToast = now;
+            this.add({ color: "success", message: "Saved automatically" });
+        },
         ...mapActions("globalTools", [
             "closeCopyTranscriptionModal",
             "closeElementDetailsModal",
@@ -361,6 +397,9 @@ export default {
                     }
                 });
                 this.add({ color: "success", message: "Successfully calculated masks" });
+            } else if (data.type === "event" && data.name === "part:workflow") {
+                // a task on an image: if it's the open one, lock or reload it
+                this.$store.dispatch("partTasks/handleWorkflowEvent", data.data);
             }
         },
     }

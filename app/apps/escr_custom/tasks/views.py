@@ -3,7 +3,9 @@ My Tasks (/quotas/) and a task's page (/quotas/<pk>/).
 
 Upstream's views, with templates of our own. My Tasks also gets a summary of
 the last two weeks for the tiles above the list: tasks per day and how they
-ended, CPU/GPU minutes per day, and what the disk usage is made of.
+ended, CPU/GPU minutes per day, and what the disk usage is made of; and, for
+users who trained on RunPod, what the rented GPUs cost and how far each
+training got (escr_custom/remote).
 
 Users of the legacy UI keep upstream's templates, as our styles only load in
 the new UI.
@@ -14,6 +16,9 @@ from django.db.models import Count, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from escr_custom.remote.models import RemoteTrainingJob as Job
+from escr_custom.runs.display import run_display
+from escr_custom.runs.models import TrainingRun
 
 from reporting.models import TaskReport
 from reporting.views import ReportDetail, ReportList
@@ -41,6 +46,31 @@ ICON_OF_STATE = {
     TaskReport.WORKFLOW_STATE_DONE: 'circle-check',
     TaskReport.WORKFLOW_STATE_CANCELED: 'ban',
 }
+
+
+# what a task does, by upstream's task name (TaskReport.method)
+TASK_KINDS = {
+    'train': _('Recognition training'),
+    'train_from_collection': _('Recognition training'),
+    'segtrain': _('Segmentation training'),
+    'segtrain_from_collection': _('Segmentation training'),
+    'segment': _('Segmentation'),
+    'transcribe': _('Transcription'),
+    'align': _('Alignment'),
+    'forced_align': _('Forced alignment'),
+    'convert': _('Image conversion'),
+    'lossless_compression': _('Image compression'),
+    'generate_part_thumbnails': _('Thumbnails'),
+    'recalculate_masks': _('Masks'),
+    'replace_line_transcriptions_text': _('Find and replace'),
+    'document_import': _('Import'),
+    'document_export': _('Export'),
+}
+
+
+def task_kind(method):
+    name = (method or '').rsplit('.', 1)[-1]
+    return TASK_KINDS.get(name, name.replace('_', ' ').capitalize() if name else '')
 
 
 def nice_axis(peak):
@@ -77,6 +107,48 @@ def state_display(report):
     }
 
 
+# a training on RunPod, as a task's state
+RENTAL_STATES = {
+    Job.QUEUED: ('active', 'circle-dashed', _('Queued')),
+    Job.STARTING: ('active', 'loader-circle', _('Starting the GPU')),
+    Job.RUNNING: ('active', 'loader-circle', _('Training')),
+    Job.DONE: ('finished', 'circle-check', _('Finished')),
+    Job.FAILED: ('failed', 'circle-x', _('Crashed')),
+    Job.CANCELED: ('canceled', 'ban', _('Canceled')),
+}
+# how many trainings the RunPod tile lists
+RENTALS_SHOWN = 5
+
+
+def rental_display(job, now, report_pk=None):
+    """A training on RunPod for My Tasks and its task's page: its GPU, cost
+    and progress (its learning curve is its training run's)."""
+    key, icon, label = RENTAL_STATES.get(job.status, RENTAL_STATES[Job.CANCELED])
+    progress = job.progress()
+    best = progress['best']
+    recognition = (job.bundle or {}).get('kind') != 'segmentation'
+    if best is not None and best <= 1:
+        # kraken's validation score: recognition's is its accuracy, shown as its complement, the CER
+        best = round((1 - best if recognition else best) * 100, 1)
+    return {
+        'job': job,
+        'name': job.model.name if job.model else _('Deleted model'),
+        'report_pk': report_pk,
+        'state': {'key': key, 'icon': icon, 'label': label},
+        'active': not job.is_final,
+        # a training waiting for a free GPU says so
+        'note': job.message if job.status in (Job.QUEUED, Job.STARTING) else '',
+        'error': job.message if job.status == Job.FAILED else '',
+        'gpu': job.gpu,
+        'rate': job.pod_cost_per_hour,
+        'cost': job.cost(now),
+        'rented': timedelta(seconds=round(job.rented_seconds(now))),
+        'progress': progress,
+        'best': best,
+        'score_label': 'CER' if recognition else _('score'),
+    }
+
+
 class NewUITemplateMixin:
     """Our template for the new UI, upstream's for the legacy one."""
     upstream_template_name = None
@@ -100,7 +172,53 @@ class MyTasks(NewUITemplateMixin, ReportList):
             report.state = state_display(report)
         context.update(self.activity(context))
         context.update(self.disk(context))
+        context.update(self.rentals(context))
+        self.trainings(context)
         return context
+
+    def trainings(self, context):
+        """Each training task of the list with its run (the last part): its
+        epochs and best score."""
+        reports = {report.task_id: report for report in context['object_list'] if report.task_id}
+        runs = TrainingRun.objects.filter(task_id__in=reports).select_related('model', 'remote_job') \
+            .order_by('task_id', 'part')
+        now = timezone.now()
+        for run in runs:
+            report = reports[run.task_id]
+            report.training = run_display(run, report, now, charts=False)
+
+    def rentals(self, context):
+        """The user's trainings on RunPod: what the GPUs cost over the last
+        DAYS days, the latest trainings with their progress, and each task of
+        the list that trained on RunPod."""
+        user = self.request.user
+        now = timezone.now()
+        since = now - timedelta(days=DAYS)
+        jobs = Job.objects.filter(user=user).select_related('model')
+        if not jobs.exists():
+            return {'rentals': None}
+        recent = list(jobs.filter(created_at__gte=since))
+        active = [job for job in jobs.exclude(status__in=Job.FINAL) if job.created_at < since]
+        shown = sorted(recent + active, key=lambda job: (job.is_final, -job.created_at.timestamp()))
+        costs = [job.cost(now) for job in recent + active]
+
+        task_ids = [report.task_id for report in context['object_list'] if report.task_id]
+        by_task = {job.task_id: job for job in jobs.filter(task_id__in=task_ids)}
+        for report in context['object_list']:
+            job = by_task.get(report.task_id) if report.task_id else None
+            report.rental = rental_display(job, now) if job else None
+
+        shown_ids = [job.task_id for job in shown[:RENTALS_SHOWN] if job.task_id]
+        reports = dict(TaskReport.objects.filter(user=user, task_id__in=shown_ids)
+                       .values_list('task_id', 'pk'))
+        return {'rentals': {
+            'total': sum(cost for cost in costs if cost),
+            'count': len(recent),
+            'active': any(not job.is_final for job in shown),
+            'shown': [rental_display(job, now, reports.get(job.task_id))
+                      for job in shown[:RENTALS_SHOWN]],
+            'more': max(len(shown) - RENTALS_SHOWN, 0),
+        }}
 
     def activity(self, context):
         """The last DAYS days: tasks per day and how they ended (the tasks of
@@ -223,4 +341,11 @@ class TaskDetail(NewUITemplateMixin, ReportDetail):
             context['waited'] = report.started_at - report.queued_at
             if report.done_at:
                 context['ran'] = report.done_at - report.started_at
+        job = (Job.objects.filter(user=report.user, task_id=report.task_id).first()
+               if report.task_id else None)
+        context['rental'] = rental_display(job, timezone.now()) if job else None
+        context['task_kind'] = task_kind(report.method)
+        runs = TrainingRun.objects.filter(task_id=report.task_id).select_related('model', 'remote_job') \
+            .order_by('part') if report.task_id else []
+        context['trainings'] = [run_display(run, report) for run in runs]
         return context

@@ -175,6 +175,19 @@ html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) table.table td:has(.
 html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) table.table td .inline-form {
     display: inline-block;
 }
+/* the main action: the accent, as the Vue pages' primary buttons */
+html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) .btn.btn-primary {
+    border: 1px solid var(--primary);
+    background-color: var(--primary);
+    color: var(--button-text, #fff);
+}
+html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) .btn.btn-primary:hover {
+    border-color: var(--primary-dark);
+    background-color: var(--primary-dark);
+}
+html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) .btn.btn-primary:focus-visible {
+    box-shadow: 0 0 0 3px var(--primary-focus);
+}
 /* neutral buttons: a raised surface with a hairline, like the filter chips */
 html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) .btn:is(.btn-secondary, .btn-light) {
     border: 1px solid var(--divider);
@@ -319,4 +332,23 @@ html:has(#main.escr-vue-enabled) .escr-help-icon svg.escr-icon {
 /* room for that chevron in every select of the shared dropdown */
 html:has(#main.escr-vue-enabled) .escr-dropdown:has(> svg.escr-chevron-down-icon) > select {
     padding-right: 30px;
+}
+
+/*
+ * Accents are the purple, never graphite: a toggle or segmented choice that is
+ * on, drawn in graphite by upstream (color "secondary" / "text"), takes the
+ * soft accent fill and an accent icon, as the editor's toolbars do.
+ */
+html:has(#main.escr-vue-enabled) :is(.escr-toggle-button--active-secondary, .escr-toggle-button--active-text),
+html:has(#main.escr-vue-enabled) :is(.escr-toggle-button--active-secondary, .escr-toggle-button--active-text):hover {
+    border-color: var(--selected-background);
+    background-color: var(--selected-background);
+    color: var(--primary);
+    fill: var(--primary);
+}
+html:has(#main.escr-vue-enabled) .escr-segmented-button-group--secondary:not(.escr-view-switch) input:checked + :is(label, div > label),
+html:has(#main.escr-vue-enabled) .escr-segmented-button-group--secondary:not(.escr-view-switch) input:checked + :is(label, div > label):is(:hover, :active) {
+    background-color: var(--selected-background);
+    color: var(--primary);
+    fill: var(--primary);
 }

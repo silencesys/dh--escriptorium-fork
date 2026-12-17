@@ -22,7 +22,7 @@
                     :class="{ active: mode === m.value }"
                     :aria-pressed="mode === m.value ? 'true' : 'false'"
                     :disabled="disabled"
-                    @click="mode = m.value"
+                    @click="pickMode(m.value)"
                 >
                     {{ m.label }}
                 </button>
@@ -73,7 +73,7 @@
             </fieldset>
 
             <fieldset class="escr-settings-group">
-                <legend>Learning rate</legend>
+                <legend>Optimization</legend>
                 <div class="escr-settings-grid">
                     <label class="escr-setting escr-setting--wide">
                         <span>Schedule</span>
@@ -118,6 +118,21 @@
                             min="0"
                             :placeholder="placeholder('warmup')"
                             :disabled="disabled"
+                        >
+                    </label>
+                    <label
+                        v-if="isRecognition"
+                        class="escr-setting"
+                    >
+                        <span>Batch size</span>
+                        <input
+                            v-model="fields.batch_size"
+                            type="number"
+                            min="1"
+                            :max="batchSizeLimit"
+                            :placeholder="placeholder('batch_size')"
+                            :disabled="disabled"
+                            :class="{ invalid: invalid.includes('batch_size') }"
                         >
                     </label>
                     <label
@@ -307,7 +322,7 @@ const FASTER = {
 // common learning rates, from fast to careful (fine-tuning)
 const LEARNING_RATES = ["1e-2", "5e-3", "1e-3", "5e-4", "3e-4", "2e-4", "1e-4", "5e-5", "1e-5"];
 const NUMBER_FIELDS = [
-    "epochs", "min_epochs", "lag", "lrate", "warmup", "freeze_backbone",
+    "epochs", "min_epochs", "lag", "lrate", "warmup", "freeze_backbone", "batch_size",
     "rop_patience", "rop_factor", "step_size", "gamma", "cos_t_max", "cos_min_lr",
 ];
 
@@ -346,11 +361,20 @@ export default {
             type: Object,
             default: () => ({}),
         },
+        /**
+         * Whether this training runs on a rented GPU rather than the server
+         */
+        onGpu: {
+            type: Boolean,
+            default: false,
+        },
     },
     data() {
         return {
             info: null,
             mode: "default",
+            // "faster" was picked for the user because the server has no GPU
+            autoFaster: false,
             fields: {
                 epochs: "",
                 min_epochs: "",
@@ -367,6 +391,7 @@ export default {
                 cos_t_max: "",
                 cos_min_lr: "",
                 freeze_backbone: "",
+                batch_size: "",
                 architecture: "",
                 variant: "",
                 augment: false,
@@ -384,6 +409,12 @@ export default {
         },
         learningRates() {
             return LEARNING_RATES;
+        },
+        /**
+         * The largest batch size this server lets a training choose
+         */
+        batchSizeLimit() {
+            return this.info?.limits?.batch_size || null;
         },
         /**
          * Typed numbers that aren't numbers ("5e-", "abc")
@@ -434,6 +465,7 @@ export default {
             ]);
             if (f.stopEarly) usable.add("lag");
             if (this.isRecognition && this.hasBaseModel) usable.add("freeze_backbone");
+            if (this.isRecognition) usable.add("batch_size");
             NUMBER_FIELDS.forEach((key) => {
                 const value = Number(f[key]);
                 if (usable.has(key) && f[key] !== "" && f[key] !== null && Number.isFinite(value)) {
@@ -471,11 +503,14 @@ export default {
             if (o.quit === "early") {
                 parts.push(`stops after ${o.lag} without improvement`);
             }
+            if (this.isRecognition && o.batch_size) {
+                parts.push(`in batches of ${o.batch_size} lines`);
+            }
             let text = parts.join(", ") + ".";
             if (this.mode === "faster" && this.options.freeze_backbone) {
                 text += " Starts by training only the base model's last layer.";
             }
-            if (this.mode !== "faster" && this.info?.device === "cpu") {
+            if (this.mode !== "faster" && this.info?.device === "cpu" && !this.onGpu) {
                 text += " This server trains on its CPU: Faster finishes sooner.";
             }
             return text;
@@ -509,19 +544,30 @@ export default {
         defaults(defaults) {
             this.fields.stopEarly = defaults.quit === "early";
         },
+        onGpu(onGpu) {
+            // the shorter run was only picked for the CPU
+            if (this.autoFaster) this.mode = onGpu ? "default" : "faster";
+        },
     },
     async mounted() {
         try {
             const { data } = await retrieveTrainingInfo();
             this.info = data;
             // without a GPU, the shorter run is the better start
-            if (data.available && data.device === "cpu") this.mode = "faster";
+            if (data.available && data.device === "cpu" && !this.onGpu) {
+                this.mode = "faster";
+                this.autoFaster = true;
+            }
         } catch (error) {
             // our endpoints missing: train the upstream way, without settings
             this.info = null;
         }
     },
     methods: {
+        pickMode(mode) {
+            this.mode = mode;
+            this.autoFaster = false;
+        },
         placeholder(key) {
             const value = this.defaults[key];
             return value === undefined || value === null || value === -1 ? "" : String(value);

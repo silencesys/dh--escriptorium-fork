@@ -141,6 +141,9 @@ reporting/taskreport_list.html). Styles: front/custom/tasks.css.
                 {% endfor %}
             </ul>
         </section>
+
+        {# ---- rented GPUs: only for users who trained on RunPod ---- #}
+        {% if rentals %}{% include "escr_custom/tasks/rentals_tile.html" %}{% endif %}
     </div>
 
     <p class="escr-tasks-note">
@@ -165,7 +168,10 @@ reporting/taskreport_list.html). Styles: front/custom/tasks.css.
             <tbody>
                 {% for report in object_list %}
                 <tr>
-                    <td class="escr-tasks-label"><a href="{% url 'report-detail' report.pk %}">{{ report.label }}</a></td>
+                    <td class="escr-tasks-label"><a href="{% url 'report-detail' report.pk %}">{{ report.label }}</a>
+                        {% if report.training or report.rental %}{% with training=report.training rental=report.rental %}
+                        <span class="escr-tasks-sub">{% if rental %}{% icon "cloud" 12 %}RunPod{% if rental.gpu %} · {{ rental.gpu }}{% endif %}{% else %}{% icon "server" 12 %}{{ training.where }}{% endif %}{% if training.epochs %} · {% if training.max_epochs %}{% blocktrans with done=training.epochs max=training.max_epochs %}epoch {{ done }} of up to {{ max }}{% endblocktrans %}{% else %}{% blocktrans with done=training.epochs %}epoch {{ done }}{% endblocktrans %}{% endif %}{% elif rental.progress.epochs %} · {% if rental.progress.max_epochs %}{% blocktrans with done=rental.progress.epochs max=rental.progress.max_epochs %}epoch {{ done }} of up to {{ max }}{% endblocktrans %}{% else %}{% blocktrans with done=rental.progress.epochs %}epoch {{ done }}{% endblocktrans %}{% endif %}{% endif %}{% if training.best_main %} · {% blocktrans with value=training.best_main label=training.main_short %}best {{ label }} {{ value }}{% endblocktrans %}{% endif %}{% if rental.cost is not None %} · ${{ rental.cost|floatformat:2 }}{% endif %}</span>
+                        {% endwith %}{% endif %}</td>
                     <td><span class="escr-state escr-state--{{ report.state.key }}">{% icon report.state.icon 14 %}{{ report.state.label }}</span></td>
                     <td>{% if report.started_at %}<time datetime="{{ report.started_at|date:'c' }}" title="{{ report.started_at }}">{{ report.started_at|date:"M j, H:i" }}</time>{% else %}<span class="escr-muted">—</span>{% endif %}</td>
                     <td>{% if report.duration %}{{ report.duration|format_timedelta }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
@@ -181,3 +187,5 @@ reporting/taskreport_list.html). Styles: front/custom/tasks.css.
     </section>
 </div>
 {% endblock %}
+
+{% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

@@ -128,3 +128,8 @@
     font-size: 12px;
     color: var(--text3);
 }
+
+/* lines and regions hidden: the eye stays lit, so the page doesn't look empty by accident */
+.escr-segmentation-toolbar .escr-button#toggle-shapes-button.escr-shapes-hidden {
+    color: var(--primary);
+}

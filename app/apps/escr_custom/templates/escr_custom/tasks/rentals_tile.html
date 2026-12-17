@@ -1,0 +1,51 @@
+{% load i18n l10n timedelta escr_ui %}
+{% comment %}
+My Tasks: the user's trainings on RunPod (escr_custom.tasks.views.MyTasks.rentals).
+The cost is RunPod's hourly rate times how long each pod was rented.
+Refreshed in place while one runs (live.html).
+{% endcomment %}
+<section class="escr-tile escr-tile--rentals" aria-labelledby="escr-tile-rentals"
+         data-escr-live="rentals" data-active="{{ rentals.active|yesno:'true,false' }}">
+    <div class="escr-tile-head">
+        <h2 class="escr-tile-title" id="escr-tile-rentals">
+            <span class="escr-tile-icon">{% icon "cloud" %}</span>
+            {% trans "Rented GPUs" %}
+        </h2>
+        <p class="escr-tile-aside">{% blocktrans count total=rentals.count %}{{ total }} training on RunPod in the last {{ days }} days{% plural %}{{ total }} trainings on RunPod in the last {{ days }} days{% endblocktrans %}</p>
+    </div>
+    <p class="escr-tile-value">${{ rentals.total|floatformat:2 }}<span class="escr-tile-unit">USD</span></p>
+    <p class="escr-tile-hint">{% trans "Estimated: RunPod's hourly rate for each GPU, for as long as it was rented" %}</p>
+
+    <ul class="escr-rentals">
+        {% for rental in rentals.shown %}
+        <li class="escr-rental">
+            <span class="escr-rental-name">
+                <span class="escr-state escr-state--{{ rental.state.key }}" role="img" aria-label="{{ rental.state.label }}" title="{{ rental.state.label }}">{% icon rental.state.icon 14 %}</span>
+                {% if rental.report_pk %}<a class="escr-rental-label" href="{% url 'report-detail' rental.report_pk %}">{{ rental.name }}</a>{% else %}<span class="escr-rental-label">{{ rental.name }}</span>{% endif %}
+                <span class="escr-rental-when">{{ rental.job.created_at|date:"M j, H:i" }}</span>
+            </span>
+            <span class="escr-rental-gpu">{% if rental.gpu %}{{ rental.gpu }}{% if rental.rate is not None %} <span class="escr-muted">${{ rental.rate|floatformat:2 }}/h</span>{% endif %}{% else %}<span class="escr-muted">{% trans "No GPU yet" %}</span>{% endif %}</span>
+            <span class="escr-rental-progress">
+                {% if rental.progress.epochs %}
+                {% if rental.progress.max_epochs %}
+                <span class="escr-meter" role="meter" aria-valuemin="0" aria-valuemax="{{ rental.progress.max_epochs }}" aria-valuenow="{{ rental.progress.epochs }}"
+                      aria-label="{% blocktrans with done=rental.progress.epochs max=rental.progress.max_epochs %}Epoch {{ done }} of up to {{ max }}{% endblocktrans %}">
+                    <span class="escr-meter-fill" style="width: {{ rental.progress.percent|unlocalize }}%"></span>
+                </span>
+                <span class="escr-rental-epochs">{% blocktrans with done=rental.progress.epochs max=rental.progress.max_epochs %}Epoch {{ done }} of up to {{ max }}{% endblocktrans %}</span>
+                {% else %}
+                <span class="escr-rental-epochs">{% blocktrans with done=rental.progress.epochs %}Epoch {{ done }}{% endblocktrans %}</span>
+                {% endif %}
+                {% elif rental.note %}
+                <span class="escr-rental-epochs">{{ rental.note }}</span>
+                {% else %}
+                <span class="escr-rental-epochs">{{ rental.state.label }}</span>
+                {% endif %}
+            </span>
+            <span class="escr-rental-score">{% if rental.best is not None %}{{ rental.best }}% <span class="escr-muted">{{ rental.score_label }}</span>{% else %}<span class="escr-muted">—</span>{% endif %}</span>
+            <span class="escr-rental-cost">{% if rental.cost is not None %}${{ rental.cost|floatformat:2 }}{% else %}<span class="escr-muted">—</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% if rentals.more %}<p class="escr-tile-hint">{% blocktrans count more=rentals.more %}and {{ more }} earlier training, in the list below{% plural %}and {{ more }} earlier trainings, in the list below{% endblocktrans %}</p>{% endif %}
+</section>
