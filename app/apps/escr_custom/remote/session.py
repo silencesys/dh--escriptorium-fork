@@ -159,14 +159,8 @@ def clouds():
 
 
 def min_cuda():
-    """The lowest CUDA a pod's host may have: RUNPOD_MIN_CUDA, or for "auto" the
-    CUDA this image's PyTorch was built for (the pod runs the same image)."""
-    value = settings.RUNPOD_MIN_CUDA.strip()
-    if value.lower() != 'auto':
-        return value
-    import torch
-    built = torch.version.cuda  # e.g. "13.0"; None for a CPU-only build
-    return '.'.join(built.split('.')[:2]) if built else ''
+    """The lowest CUDA a pod's host may have (RUNPOD_MIN_CUDA), or '' for any."""
+    return settings.RUNPOD_MIN_CUDA.strip()
 
 
 def pod_body(job, token, deadline, gpu_id, cloud=None):
@@ -318,9 +312,11 @@ class Session:
         path = os.path.join(job.work_dir, name)
         payload = pickle.dumps(spec)
         with tarfile.open(path, 'w') as tar:
-            member = tarfile.TarInfo(bundle.SPEC_NAME)
-            member.size = len(payload)
-            tar.addfile(member, io.BytesIO(payload))
+            for arcname, content in ((bundle.VERSIONS_NAME, bundle.versions_json()),
+                                     (bundle.SPEC_NAME, payload)):
+                member = tarfile.TarInfo(arcname)
+                member.size = len(content)
+                tar.addfile(member, io.BytesIO(content))
             for arcname, source in packer.files.items():
                 tar.add(source, arcname=arcname, recursive=False)
         logger.info('Remote training %s: run %s bundle of %s files, %.1f MB',

@@ -12,10 +12,16 @@ turns those names back into paths under the folder the bundle was opened in.
 """
 import copy
 import dataclasses
+import json
 import os
+from importlib import metadata
 
 DATA_FIELDS = ('training_data', 'evaluation_data', 'test_data')
 SPEC_NAME = 'spec.pkl'
+# the server's versions of what the spec's pickle is made of, read by the pod
+# before it unpickles anything (the pod image's must be the same)
+VERSIONS_NAME = 'versions.json'
+PICKLED_BY = ('kraken', 'dfine-kraken', 'lightning', 'torchmetrics', 'numpy')
 FILES_DIR = 'files'
 
 
@@ -77,3 +83,26 @@ def local_path(root, name):
     if not path.startswith(root + os.sep):
         raise ValueError(f'{name!r} is not inside the bundle.')
     return path
+
+
+def versions():
+    """This side's versions of the packages the spec's pickle is made of."""
+    found = {}
+    for name in PICKLED_BY:
+        try:
+            found[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            found[name] = None
+    return found
+
+
+def versions_json():
+    return json.dumps(versions()).encode()
+
+
+def version_mismatch(server_json):
+    """What differs between the server's versions and this side's, in words, or ''."""
+    server = json.loads(server_json)
+    here = versions()
+    return ', '.join(f'{name} {here.get(name)} here, {version} on the server'
+                     for name, version in sorted(server.items()) if here.get(name) != version)

@@ -104,8 +104,15 @@ How it works (`app/apps/escr_custom/remote/`):
 1. The training is queued for `celery-remote-training`, which runs
    upstream's training task as `celery-gpu` would, except for kraken's
    fit: that is packed (settings, dataset, base model) and handed to a pod.
-2. The pod runs **this deployment's own image** (the tag in `ESCR_IMAGE`), so
-   kraken and PyTorch are exactly the server's. Its only process,
+2. The pod runs the **pod image built with this deployment's**
+   (`deploy/pod/Dockerfile`, pushed by CI as `:pod-<tag>` next to each tag
+   of the server image): the server's very kraken, dfine-kraken, lightning
+   and numpy, and its PyTorch version built for CUDA 12.6, which far more
+   RunPod hosts run than the server image's CUDA 13. It has nothing of the
+   server's own (Django, Spark, Java), so it is smaller and starts sooner.
+   The worker derives it from `ESCR_IMAGE` (`…:sha-1234567` →
+   `…:pod-sha-1234567`); a pod whose packages differ from the server's stops
+   at once and says so. Its only process,
    `runner.py`, fetches the work from this server over HTTPS, trains on the
    GPU, and uploads each epoch's checkpoint back.
 3. When the training ends (done, failed or canceled), the worker terminates
@@ -172,8 +179,11 @@ Use a RunPod key restricted to what is needed, if your plan allows it.
    REMOTE_TRAINING_SERVER_URL=https://escriptorium.example.org
    ```
 
-4. `.env`: pin the image to a build (`ESCR_IMAGE=ghcr.io/<owner>/<repo>:sha-xxxxxxx`),
-   so the pod runs exactly the server's build, then switch the services on:
+4. `.env`: the image (`ESCR_IMAGE=ghcr.io/<owner>/<repo>:<tag>`; a
+   `sha-xxxxxxx` tag pins a build), from which the pods' `:pod-<tag>` follows;
+   if your compose files name the image themselves instead, set
+   `RUNPOD_IMAGE=ghcr.io/<owner>/<repo>:pod-<tag>` in `runpod.env`. Then
+   switch the services on:
 
    ```
    COMPOSE_PROFILES=remote-training
@@ -199,7 +209,8 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
 | `RUNPOD_GPUS` | `RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090` | the GPUs a training may get, in order of preference. The A4000 and 2000 Ada have 16 GB: large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
-| `RUNPOD_MIN_CUDA` | `auto` | lowest host CUDA; `auto` is the CUDA the image's PyTorch was built for (13.0 now), empty accepts any host |
+| `RUNPOD_IMAGE` | `ESCR_IMAGE`'s `:pod-<tag>` | the pods' image; must be built with the server's (`deploy/pod`) |
+| `RUNPOD_MIN_CUDA` | `12.6` | lowest host CUDA: the pod image's PyTorch is built for 12.6; empty accepts any host |
 | `RUNPOD_DISK_GB` | 40 | the pod's disk |
 | `RUNPOD_POD_PREFIX` | `escr-train` | name of our pods; **unique per deployment** sharing an account, since the reaper terminates unowned pods with this prefix |
 

@@ -113,6 +113,12 @@ class BundleTestCase(SimpleTestCase):
         self.assertTrue(local.training_data[0].startswith('/data/files/'))
         self.assertTrue(local.evaluation_data[0].imagename.startswith('/data/files/'))
 
+    def test_versions_must_be_the_servers(self):
+        here = bundle.versions_json()
+        self.assertEqual(bundle.version_mismatch(here), '')
+        other = json.dumps({**json.loads(here), 'kraken': '0.1'})
+        self.assertIn('kraken', bundle.version_mismatch(other))
+
     def test_names_cannot_leave_the_bundle(self):
         with self.assertRaises(ValueError):
             bundle.local_path('/data', '../etc/passwd')
@@ -207,14 +213,13 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(ids, ['NVIDIA RTX A5000', 'NVIDIA RTX 4000 Ada Generation',
                                'NVIDIA RTX 4000 SFF Ada Generation', 'NVIDIA GeForce RTX 4090'])
 
-    def test_cuda_follows_the_image(self):
-        from escr_custom.remote.session import min_cuda
-        with mock.patch('torch.version.cuda', '13.0'):
-            self.assertEqual(min_cuda(), '13.0')
-            with override_settings(RUNPOD_MIN_CUDA='12.8'):
-                self.assertEqual(min_cuda(), '12.8')
-        with mock.patch('torch.version.cuda', None):  # a CPU-only build
-            self.assertEqual(min_cuda(), '')
+    def test_pod_image_goes_with_the_server_image(self):
+        from escr_custom.settings import pod_image
+        self.assertEqual(pod_image('ghcr.io/o/r:sha-1234567'), 'ghcr.io/o/r:pod-sha-1234567')
+        self.assertEqual(pod_image('localhost:5000/r:main'), 'localhost:5000/r:pod-main')
+        self.assertEqual(pod_image('localhost:5000/r'), '')
+        self.assertEqual(pod_image('ghcr.io/o/r@sha256:abc'), '')
+        self.assertEqual(pod_image(''), '')
 
     def test_client_keeps_the_key_to_itself(self):
         client = RunPod()
@@ -313,6 +318,7 @@ class SessionTestCase(RemoteTestCase):
                          os.path.realpath(model_dir))
         # the bundle: the settings and the dataset
         with tarfile.open(fileobj=io.BytesIO(captured['bundle'])) as tar:
+            self.assertEqual(bundle.version_mismatch(tar.extractfile(bundle.VERSIONS_NAME).read()), '')
             spec = pickle.loads(tar.extractfile(bundle.SPEC_NAME).read())
             self.assertEqual(spec['trainer'], {'max_epochs': 2})
             self.assertEqual(spec['checkpoint']['filename'], 'checkpoint_epoch={epoch}')

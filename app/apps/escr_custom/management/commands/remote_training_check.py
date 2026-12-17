@@ -22,6 +22,10 @@ class Command(BaseCommand):
                 not settings.REMOTE_TRAINING_SERVER_URL.startswith('https://'):
             self.stdout.write(self.style.WARNING(
                 'REMOTE_TRAINING_SERVER_URL is not https: the pod token would travel in clear.'))
+        if settings.RUNPOD_IMAGE and ':pod-' not in settings.RUNPOD_IMAGE:
+            self.stdout.write(self.style.WARNING(
+                'RUNPOD_IMAGE is not a pod image (…:pod-<tag>, deploy/pod): the server image '
+                'needs CUDA 13 hosts, which RUNPOD_MIN_CUDA does not ask for.'))
         if missing:
             raise CommandError(f'Missing: {", ".join(missing)}')
         try:

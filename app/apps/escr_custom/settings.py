@@ -50,17 +50,27 @@ REMOTE_TRAINING_LOAD_THREADS = int(os.getenv('REMOTE_TRAINING_LOAD_THREADS', 4))
 # Secret: only for the remote-training worker and the reaper (runpod.env, see
 # deploy/README.md), never for web. Never sent to a pod, a browser or a log.
 RUNPOD_API_KEY = os.getenv('RUNPOD_API_KEY', '')
-# this deployment's image (the pod runs the very same build)
-RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '')
+
+
+def pod_image(server_image):
+    """The pod image built with a server image (deploy/pod/Dockerfile): the same
+    repository, its tag prefixed with pod-."""
+    repository, colon, tag = (server_image or '').rpartition(':')
+    if not colon or '/' in tag or '@' in server_image:
+        return ''  # no tag (or a digest): RUNPOD_IMAGE must be given
+    return f'{repository}:pod-{tag}'
+
+
+# the pod's image: by default the one built with this deployment's (ESCR_IMAGE)
+RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '') or pod_image(os.getenv('ESCR_IMAGE', ''))
 # RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
 RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
 # where the pod may run, tried in this order: SECURE (RunPod's own data
 # centers) and/or COMMUNITY (hosts run by others), e.g. "SECURE,COMMUNITY"
 RUNPOD_CLOUD = os.getenv('RUNPOD_CLOUD', 'SECURE')
-# lowest CUDA version of the pod's host: the image's PyTorch needs a driver
-# at least this recent. "auto": the CUDA the image's PyTorch was built for;
-# "" accepts any host
-RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', 'auto')
+# lowest CUDA version of the pod's host: the pod image's PyTorch is built for
+# CUDA 12.6 (deploy/pod/Dockerfile), "" accepts any host
+RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.6')
 RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
 # the GPUs a training may get, in order of preference: the first one RunPod
 # has free. Names as RunPod's catalog has them, without "NVIDIA"/"GeForce".

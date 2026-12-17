@@ -192,7 +192,8 @@ def train(api, run, size, sha256):
     import torch
     if not torch.cuda.is_available():
         raise RuntimeError('No usable GPU on the pod (is its driver older than this '
-                           'PyTorch build needs? see RUNPOD_MIN_CUDA).')
+                           'PyTorch build needs? see RUNPOD_MIN_CUDA; is RUNPOD_IMAGE the pod '
+                           'image?).')
     from kraken.train import KrakenTrainer
     from lightning.pytorch.callbacks import ModelCheckpoint
 
@@ -207,6 +208,14 @@ def train(api, run, size, sha256):
         tar.extractall(data_dir, filter='data')
     tar_path.unlink()
 
+    # the spec's pickle unpacks only with the server's very versions
+    versions = data_dir / bundle.VERSIONS_NAME
+    if versions.exists():
+        mismatch = bundle.version_mismatch(versions.read_text())
+        if mismatch:
+            raise RuntimeError(f'This pod image does not match the server ({mismatch}): '
+                               'RUNPOD_IMAGE must be the pod image built with the '
+                               "server's (its :pod-<tag>).")
     # the server's own bundle, fetched with this training's token over HTTPS
     spec = pickle.loads((data_dir / bundle.SPEC_NAME).read_bytes())
     if spec.get('version') != 1:

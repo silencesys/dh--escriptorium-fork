@@ -94,7 +94,9 @@ services:
         required: false
     environment:
       - DJANGO_SETTINGS_MODULE=apps.escr_custom.settings
-      - RUNPOD_IMAGE=${RUNPOD_IMAGE:-${ESCR_IMAGE}}
+      # the pods run its :pod-<tag> image (deploy/pod), unless runpod.env
+      # gives RUNPOD_IMAGE
+      - ESCR_IMAGE=${ESCR_IMAGE}
       - KRAKEN_TRAINING_DEVICE=cpu
       - OMP_NUM_THREADS=${ESCR_REMOTE_CPUS:-2}
     command: "celery -A escriptorium worker -l INFO -E -Ofair --prefetch-multiplier 1 -Q remote-gpu -c ${ESCR_REMOTE_PODS:-2} --max-tasks-per-child=1 -n remote@%h"
