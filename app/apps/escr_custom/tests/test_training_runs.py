@@ -92,8 +92,10 @@ class RecorderTestCase(CoreFactoryTestCase):
         self.addCleanup(hooks._current.update, {'task_id': None, 'kind': None})
         hooks._start(task=task, kwargs={}, task_id='task-1')
         made = hooks._wrap_trainer(lambda **kwargs: kwargs)(callbacks=[])
-        self.assertEqual([type(c).__name__ for c in made['callbacks']], ['Recorder', 'StopWhenAsked'])
-        self.assertIsInstance(made['callbacks'][0], recorder.Recorder)
+        # a recognition trained here: its training accuracy measured, recorded, stoppable
+        self.assertEqual([type(c).__name__ for c in made['callbacks']],
+                         ['TrainingAccuracy', 'Recorder', 'StopWhenAsked'])
+        self.assertIsInstance(made['callbacks'][1], recorder.Recorder)
         self.assertEqual(TrainingRun.objects.get().kind, 'recognition')
         hooks._end(task=task, state='SUCCESS')
         self.assertEqual(TrainingRun.objects.get().status, TrainingRun.DONE)
