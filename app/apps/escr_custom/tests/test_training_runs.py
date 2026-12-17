@@ -180,6 +180,7 @@ class PagesTestCase(CoreFactoryTestCase):
         report = TaskReport.objects.create(user=self.user, label='Train', task_id='task-1',
                                            method='core.tasks.train')
         self.run.task_id = 'task-1'
+        self.run.best_epoch, self.run.best_metric = 0, 0.5
         self.run.save()
         self.client.force_login(self.user)
         task_page = reverse('report-detail', args=[report.pk])

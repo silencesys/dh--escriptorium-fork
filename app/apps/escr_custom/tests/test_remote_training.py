@@ -132,6 +132,7 @@ class BundleTestCase(SimpleTestCase):
 
 class FakeSession:
     kind = 'recognition'
+    job_pk = None
 
     def stand_ins(self, data_module_class, module_class):
         return 'data-stand-in', 'module-stand-in'
