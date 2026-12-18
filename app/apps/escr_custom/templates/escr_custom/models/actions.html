@@ -1,10 +1,13 @@
 {% load i18n escr_ui %}
 {% comment %}
-A model's buttons, on its card and in its row (models/list.html); the delete
-button opens runs/delete_confirm.html.
+A model's buttons, on its card and in its row (models/list.html): cancel its
+training, download it (or, when a training ended without a model, its last
+epoch), share and delete it (runs/delete_confirm.html asks first).
 {% endcomment %}
 {% spaceless %}
-{% if model.file %}<a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ model.file.url }}" download aria-label="{% blocktrans with name=model.name %}Download {{ name }}{% endblocktrans %}" title="{% trans 'Download' %}">{% icon "download" %}</a>{% endif %}
+{% if model.card.mine and model.training %}<form class="escr-model-cancel" method="post" action="{% url 'model-cancel-training' model.pk %}?next={{ request.path|urlencode }}">{% csrf_token %}<button type="submit" class="escr-button escr-button--text escr-button--small escr-button--icon-only cancel-training" aria-label="{% blocktrans with name=model.name %}Cancel the training of {{ name }}{% endblocktrans %}" title="{% trans 'Cancel training' %}">{% icon "circle-stop" %}</button></form>{% endif %}
+{% if model.file %}<a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ model.file.url }}" download aria-label="{% blocktrans with name=model.name %}Download {{ name }}{% endblocktrans %}" title="{% trans 'Download' %}">{% icon "download" %}</a>
+{% elif model.card.last_epoch %}<a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ model.card.last_epoch.file.url }}" download aria-label="{% blocktrans with name=model.name epoch=model.card.last_epoch.training_epoch %}Download epoch {{ epoch }} of {{ name }}{% endblocktrans %}" title="{% blocktrans with epoch=model.card.last_epoch.training_epoch %}Download epoch {{ epoch }}: the training ended without a model{% endblocktrans %}">{% icon "download" %}</a>{% endif %}
 {% if model.card.can_share %}<a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{% url 'model-rights' model.pk %}" aria-label="{% blocktrans with name=model.name %}Share {{ name }}{% endblocktrans %}" title="{% trans 'Share' %}">{% icon "share-2" %}</a>{% endif %}
 {% if model.card.can_delete %}<button type="button" class="escr-button escr-button--text escr-button--small escr-button--icon-only" data-escr-model-delete="{% url 'model-delete' model.pk %}" data-name="{{ model.name }}" aria-label="{% blocktrans with name=model.name %}Delete {{ name }}{% endblocktrans %}" title="{% trans 'Delete' %}">{% icon "trash-2" %}</button>{% endif %}
 {% endspaceless %}

@@ -54,6 +54,9 @@ def card(model, user, run=None, shared=True):
     mine = model.owner_id == user.pk
     right = 'owner' if mine else ('public' if model.public else ('shared' if shared else 'private'))
     curve = run_display(run, charts=False) if run else None
+    # a training that ended without a model may have left epochs to download
+    last_epoch = None if model.file or not model.versions else max(
+        model.history, key=lambda version: version.training_epoch)
     return {
         'role': role,
         'role_icon': role_icon,
@@ -64,6 +67,7 @@ def card(model, user, run=None, shared=True):
         'spark': curve and curve['spark'],
         'spark_label': curve and curve['main_short'],
         'epochs': curve and curve['epochs'],
+        'last_epoch': last_epoch,
         'can_delete': mine and not model.training,
         'can_share': mine and not model.public,
     }

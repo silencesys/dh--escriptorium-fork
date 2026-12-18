@@ -140,7 +140,7 @@ html:has(#main.escr-vue-enabled) .escr-model-card-actions .escr-button:hover {
     background-color: var(--nav-active);
     color: var(--text1);
 }
-html:has(#main.escr-vue-enabled) .escr-model-card-actions [data-escr-model-delete]:hover {
+html:has(#main.escr-vue-enabled) .escr-model-card-actions :is([data-escr-model-delete], .cancel-training):hover {
     color: var(--alert);
 }
 html:has(#main.escr-vue-enabled) .escr-model-right {
@@ -172,8 +172,14 @@ html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-acti
 html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-actions a.escr-button:hover {
     color: var(--text1);
 }
-html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-actions .escr-button + .escr-button {
+html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-actions > * + * {
     margin-left: 4px;
+}
+/* cancelling a training: a form holding one button */
+html:has(#main.escr-vue-enabled) .escr-model-cancel {
+    display: inline-flex;
+    margin: 0;
+    vertical-align: middle;
 }
 
 /* ---- a model's page: its sections 32px apart, as a task's ---- */
