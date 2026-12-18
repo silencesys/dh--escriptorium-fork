@@ -21,6 +21,11 @@ Styles: front/custom/tasks.css and training.css.
             <span class="escr-task-sep" aria-hidden="true">·</span>
             <time datetime="{{ training.run.started_at|date:'c' }}">{{ training.run.started_at|date:"M j, H:i" }}</time>
         </p>
+        {% if training.run.user_id == request.user.pk and not training.active %}
+        <div class="escr-page-actions">
+            <button type="button" class="btn btn-secondary" data-escr-run-delete="{% url 'training-run-delete' training.run.pk %}" data-name="{{ training.name }}">{% icon "trash-2" %}{% trans "Delete" %}</button>
+        </div>
+        {% endif %}
     </header>
     {% if siblings %}
     <p class="escr-run-parts">{% trans "This training made its model in parts:" %}
@@ -32,6 +37,7 @@ Styles: front/custom/tasks.css and training.css.
 
     {% include "escr_custom/runs/report.html" %}
 </div>
+{% include "escr_custom/runs/delete_confirm.html" %}
 {% endblock %}
 
 {% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

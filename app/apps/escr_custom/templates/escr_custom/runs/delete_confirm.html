@@ -1,0 +1,48 @@
+{% load i18n escr_ui %}
+{% comment %}
+The question before a run is deleted, in EscrConfirmModal's markup (its styles
+ship on every page). A button with data-escr-run-delete="<url>" and
+data-name opens it; the click is caught on the document, as the list is
+refreshed in place while a training runs (live.html).
+{% endcomment %}
+<div class="escr-modal-backdrop escr-confirm-modal" id="escr-run-delete" role="dialog" aria-modal="true" aria-labelledby="escr-run-delete-title" hidden>
+    <div class="escr-modal">
+        <div class="escr-modal-header">
+            <h2 class="confirm-header--danger" id="escr-run-delete-title">{% icon "triangle-exclamation-point" 20 %}{% trans "Delete this training run?" %}</h2>
+        </div>
+        <div class="escr-modal-content">
+            <h3 data-name></h3>
+            <p>{% trans "Its curves and every epoch's figures go; its model, if it still exists, is kept. You cannot undo this action." %}</p>
+        </div>
+        <form class="modal-actions" method="post">
+            {% csrf_token %}
+            <button type="button" class="escr-button escr-button--outline-text escr-button--large" data-cancel>{% trans "Cancel" %}</button>
+            <button type="submit" class="escr-button escr-button--danger escr-button--large">{% trans "Delete" %}</button>
+        </form>
+    </div>
+</div>
+<script>
+(() => {
+    const modal = document.getElementById("escr-run-delete");
+    let opener = null;
+    const close = () => {
+        modal.hidden = true;
+        if (opener) opener.focus();
+    };
+    document.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-escr-run-delete]");
+        if (button) {
+            opener = button;
+            modal.querySelector("form").action = button.dataset.escrRunDelete;
+            modal.querySelector("[data-name]").textContent = button.dataset.name;
+            modal.hidden = false;
+            modal.querySelector("[data-cancel]").focus();
+        } else if (!modal.hidden && (event.target === modal || event.target.closest("[data-cancel]"))) {
+            close();
+        }
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !modal.hidden) close();
+    });
+})();
+</script>

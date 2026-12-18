@@ -261,6 +261,30 @@ class PagesTestCase(CoreFactoryTestCase):
         self.assertContains(page, 'Learning curve')
         self.assertContains(self.client.get(reverse('report-list')), 'best CER 50.0%')
 
+    def test_deleting_a_run_of_mine_once_it_ended(self):
+        from core.models import OcrModel
+        self.client.force_login(self.user)
+        delete = reverse('training-run-delete', args=[self.run.pk])
+        # still training: no button, and refused
+        self.assertNotContains(self.client.get(reverse('training-runs')), delete)
+        self.assertRedirects(self.client.post(delete), reverse('training-runs'))
+        self.assertTrue(TrainingRun.objects.filter(pk=self.run.pk).exists())
+        model = OcrModel.objects.create(name='kept', owner=self.user, job=OcrModel.MODEL_JOB_RECOGNIZE, file_size=0)
+        self.run.model, self.run.status = model, TrainingRun.DONE
+        self.run.save()
+        self.assertContains(self.client.get(reverse('training-runs')), delete)
+        self.assertEqual(self.client.get(delete).status_code, 405)
+        self.assertRedirects(self.client.post(delete), reverse('training-runs'))
+        self.assertFalse(TrainingRun.objects.filter(pk=self.run.pk).exists())
+        self.assertTrue(OcrModel.objects.filter(pk=model.pk).exists())
+
+    def test_someone_elses_run_cannot_be_deleted(self):
+        self.theirs.status = TrainingRun.DONE
+        self.theirs.save()
+        self.client.force_login(self.factory.make_user(is_staff=True))
+        self.assertEqual(self.client.post(reverse('training-run-delete', args=[self.theirs.pk])).status_code, 404)
+        self.assertTrue(TrainingRun.objects.filter(pk=self.theirs.pk).exists())
+
     def test_staff_see_a_task_they_cannot_open_on_the_run_page(self):
         TaskReport.objects.create(user=self.other, label='Train', task_id='task-2')
         self.theirs.task_id = 'task-2'

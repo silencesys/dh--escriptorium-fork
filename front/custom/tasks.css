@@ -580,6 +580,18 @@ html:has(#main.escr-vue-enabled) .escr-tasks-label a:hover {
     color: var(--primary);
     text-decoration: none;
 }
+/* a row's actions: icon buttons at the end, as narrow as they are */
+html:has(#main.escr-vue-enabled) .escr-tasks-table .escr-tasks-actions {
+    width: 1%;
+    text-align: right;
+}
+html:has(#main.escr-vue-enabled) .escr-tasks-table .escr-tasks-actions .escr-button {
+    color: var(--text2);
+    vertical-align: middle;
+}
+html:has(#main.escr-vue-enabled) .escr-tasks-table .escr-tasks-actions .escr-button:hover {
+    color: var(--alert);
+}
 html:has(#main.escr-vue-enabled) .escr-tasks-table td.escr-tasks-empty {
     color: var(--text3);
 }

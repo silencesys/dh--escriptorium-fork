@@ -5,17 +5,21 @@ Training runs (/training/runs/): every training, with its learning curve
 shows the report itself only for a run without a task report of its user's.
 
 A user sees their own runs; staff can see anyone's (?all=1 on the list).
+A user deletes their own runs, once they ended: the run's figures go, its
+model stays.
 """
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.http import Http404
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
-from django.views.generic import TemplateView
+from django.utils.translation import gettext as _
+from django.views.generic import TemplateView, View
 
 from reporting.models import TaskReport
 
-from .display import run_display
+from .display import run_display, status_of
 from .models import TrainingRun
 
 PER_PAGE = 20
@@ -87,3 +91,16 @@ class RunDetail(LoginRequiredMixin, TemplateView):
             .order_by('part') if run.task_id else [],
         })
         return context
+
+
+class RunDelete(LoginRequiredMixin, View):
+
+    def post(self, request, pk):
+        run = get_object_or_404(TrainingRun.objects.filter(user=request.user), pk=pk)
+        report = TaskReport.objects.filter(task_id=run.task_id).first() if run.task_id else None
+        if status_of(run, report) == TrainingRun.RUNNING:
+            messages.error(request, _('A training still running can\'t be deleted: stop it first.'))
+        else:
+            run.delete()
+            messages.info(request, _('The training run is deleted. Its model, if any, is kept.'))
+        return redirect('training-runs')

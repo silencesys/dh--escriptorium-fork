@@ -21,27 +21,8 @@ html:has(#main.escr-vue-enabled) .escr-instance-scroll {
     overflow-x: auto;
 }
 
-/* the table: room to breathe. Column groups over their headers, 32px
-   between groups, 16px between columns, the user column as wide as the
-   others */
-html:has(#main.escr-vue-enabled) #main .escr-leaderboard :is(th, td) {
-    padding-right: 16px;
-    padding-left: 16px;
-}
-html:has(#main.escr-vue-enabled) #main .escr-leaderboard th {
-    height: 44px;
-}
-html:has(#main.escr-vue-enabled) #main .escr-leaderboard td {
-    height: 60px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-}
-html:has(#main.escr-vue-enabled) #main .escr-leaderboard tr > :first-child {
-    padding-left: 16px;
-}
-html:has(#main.escr-vue-enabled) #main .escr-leaderboard tr > :last-child {
-    padding-right: 16px;
-}
+/* the table: the shared spacing (lists.css), column groups over their
+   headers, 40px between groups, the user column as wide as the others */
 html:has(#main.escr-vue-enabled) #main .escr-leaderboard :is(th, td).is-group-start {
     padding-left: 40px;
 }

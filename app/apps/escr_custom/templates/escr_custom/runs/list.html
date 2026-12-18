@@ -30,6 +30,7 @@ training.css.
                     <th class="escr-num">{% trans "Best" %}</th>
                     <th>{% trans "Started" %}</th>
                     <th>{% trans "Duration" %}</th>
+                    <th class="escr-tasks-actions"><span class="sr-only">{% trans "Actions" %}</span></th>
                 </tr>
             </thead>
             <tbody>
@@ -48,9 +49,10 @@ training.css.
                     <td class="escr-num">{% if row.best_main %}{{ row.best_main }} <span class="escr-muted">{{ row.main_short }}</span>{% else %}<span class="escr-muted">—</span>{% endif %}</td>
                     <td><time datetime="{{ row.run.started_at|date:'c' }}" title="{{ row.run.started_at }}">{{ row.run.started_at|date:"M j, H:i" }}</time></td>
                     <td>{{ row.duration|format_timedelta }}</td>
+                    <td class="escr-tasks-actions">{% if row.run.user_id == request.user.pk and not row.active %}<button type="button" class="escr-button escr-button--text escr-button--small escr-button--icon-only" data-escr-run-delete="{% url 'training-run-delete' row.run.pk %}" data-name="{{ row.name }}" aria-label="{% blocktrans with name=row.name %}Delete the training run of {{ name }}{% endblocktrans %}" title="{% trans 'Delete' %}">{% icon "trash-2" %}</button>{% endif %}</td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="6" class="escr-tasks-empty">{% trans "No training recorded yet. Train a model and follow it here, epoch by epoch." %}</td></tr>
+                <tr><td colspan="7" class="escr-tasks-empty">{% trans "No training recorded yet. Train a model and follow it here, epoch by epoch." %}</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -63,6 +65,7 @@ training.css.
         {% endif %}
     </section>
 </div>
+{% include "escr_custom/runs/delete_confirm.html" %}
 {% endblock %}
 
 {% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

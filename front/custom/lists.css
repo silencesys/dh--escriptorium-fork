@@ -52,7 +52,10 @@ html:has(#main.escr-vue-enabled) :is(
     margin-left: 0;
 }
 
-/* tables (outside the editor, which styles its own) */
+/* tables (outside the editor, which styles its own), all on one spacing:
+   a 44px header, rows of at least 56px with 8px above and below their text
+   (a name and a line under it fit), 16px between columns, 13px text. Tables
+   in a modal or marked compact keep tighter rows (below) */
 html:has(#main.escr-vue-enabled) :is(
     .escr-table:not(#escr-editor *),
     main:not(:has(.escr-page)) table.table
@@ -82,9 +85,8 @@ html:has(#main.escr-vue-enabled) :is(
     .escr-table:not(#escr-editor *),
     main:not(:has(.escr-page)) table.table
 ) th {
-    height: 36px;
-    padding-top: 0;
-    padding-bottom: 0;
+    height: 44px;
+    padding: 0 16px;
     border: none;
     vertical-align: middle;
     font-size: 12px;
@@ -100,12 +102,13 @@ html:has(#main.escr-vue-enabled) :is(
     .escr-table:not(#escr-editor *),
     main:not(:has(.escr-page)) table.table
 ) td {
-    height: 48px;
-    padding-top: 0;
-    padding-bottom: 0;
+    height: 56px;
+    padding: 8px 16px;
     border: none;
     vertical-align: middle;
     background: transparent;
+    font-size: 13px;
+    line-height: 20px;
 }
 html:has(#main.escr-vue-enabled) :is(
     .escr-table:not(#escr-editor *),
@@ -142,13 +145,35 @@ html:has(#main.escr-vue-enabled) :is(
     .escr-table:not(#escr-editor *),
     main:not(:has(.escr-page)) table.table
 ) tr > :first-child {
-    padding-left: 12px;
+    padding-left: 16px;
 }
 html:has(#main.escr-vue-enabled) :is(
     .escr-table:not(#escr-editor *),
     main:not(:has(.escr-page)) table.table
 ) tr > :last-child {
-    padding-right: 12px;
+    padding-right: 16px;
+}
+/* compact: in a modal, or asked for (EscrTable's `compact`) */
+html:has(#main.escr-vue-enabled) :is(
+    .escr-modal-content .escr-table,
+    .escr-table--compact
+):not(#escr-editor *) th {
+    height: 36px;
+}
+html:has(#main.escr-vue-enabled) :is(
+    .escr-modal-content .escr-table,
+    .escr-table--compact
+):not(#escr-editor *) td {
+    height: 44px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+/* a table laid out inside a cell (the reports' character counts): plain */
+html:has(#main.escr-vue-enabled) main:not(:has(.escr-page)) table.table td table :is(td, th) {
+    height: auto;
+    padding: 2px 8px;
+    border-radius: 0;
+    background: none;
 }
 
 /* never a line under a table's last row, wherever it is (Vue's Table.css
