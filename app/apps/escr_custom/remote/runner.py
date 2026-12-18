@@ -284,10 +284,10 @@ def train(api, run, size, sha256):
     data_module = spec['data']['cls'](data_config)
 
     checkpoint = ModelCheckpoint(dirpath=str(checkpoints), **spec['checkpoint'])
+    callbacks = [checkpoint, bundle.validation_loss(), bundle.training_accuracy(),
+                 make_reporter(api, run, checkpoints), make_pace()]
     trainer = KrakenTrainer(accelerator='gpu', devices=[0],
-                            callbacks=[checkpoint, bundle.validation_loss(), bundle.training_accuracy(),
-                                       make_reporter(api, run, checkpoints), make_pace()],
-                            **spec['trainer'])
+                            **bundle.use_freeze_backbone({**spec['trainer'], 'callbacks': callbacks}))
     log.info('Run %s: training %s on %s, %g CPUs, %s data loading workers', run, type(module).__name__,
              torch.cuda.get_device_name(0), cpus(), getattr(data_config, 'num_workers', None))
     trainer.fit(module, data_module)

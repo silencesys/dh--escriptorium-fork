@@ -420,6 +420,10 @@ html:has(#main.escr-vue-enabled) .escr-view-switch > div {
     max-height: 28px;
 }
 html:has(#main.escr-vue-enabled) .escr-view-switch > div :is(label) {
+    /* also on Django pages, whose labels upstream makes blocks */
+    display: flex;
+    align-items: center;
+    justify-content: center;
     width: 32px;
     height: 28px;
     min-height: 28px;

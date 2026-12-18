@@ -1,0 +1,10 @@
+{% load i18n escr_ui %}
+{% comment %}
+A model's buttons, on its card and in its row (models/list.html); the delete
+button opens runs/delete_confirm.html.
+{% endcomment %}
+{% spaceless %}
+{% if model.file %}<a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ model.file.url }}" download aria-label="{% blocktrans with name=model.name %}Download {{ name }}{% endblocktrans %}" title="{% trans 'Download' %}">{% icon "download" %}</a>{% endif %}
+{% if model.card.can_share %}<a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{% url 'model-rights' model.pk %}" aria-label="{% blocktrans with name=model.name %}Share {{ name }}{% endblocktrans %}" title="{% trans 'Share' %}">{% icon "share-2" %}</a>{% endif %}
+{% if model.card.can_delete %}<button type="button" class="escr-button escr-button--text escr-button--small escr-button--icon-only" data-escr-model-delete="{% url 'model-delete' model.pk %}" data-name="{{ model.name }}" aria-label="{% blocktrans with name=model.name %}Delete {{ name }}{% endblocktrans %}" title="{% trans 'Delete' %}">{% icon "trash-2" %}</button>{% endif %}
+{% endspaceless %}

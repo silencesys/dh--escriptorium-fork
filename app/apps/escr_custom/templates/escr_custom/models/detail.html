@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% load i18n escr_ui %}
+{% comment %}
+A model's page (escr_custom.ocrmodels.views.ModelDetail): what it is, its last
+training's curves (the viewer's own), its epoch versions, the documents it was
+used on and the models trained from it. Styles: front/custom/tasks.css,
+training.css and models.css.
+{% endcomment %}
+{% block head_title %}{{ ocrmodel.name }}{% endblock %}
+
+{% block body %}
+<div class="escr-tasks escr-task escr-model">
+    {% trans "Models" as list_title %}{% url 'user-models' as list_url %}{% breadcrumbs list_title list_url ocrmodel.name %}
+    <header class="escr-page-head">
+        <h1>{{ ocrmodel.name }}</h1>
+        <p class="escr-page-sub escr-task-state">
+            {% if card.state %}<span class="escr-state escr-state--{{ card.state.key }}">{% icon card.state.icon 16 %}{{ card.state.label }}</span>
+            <span class="escr-task-sep" aria-hidden="true">·</span>{% endif %}
+            <span>{% icon card.role_icon 14 %}{{ card.role }}{% if ocrmodel.architecture %} · {{ ocrmodel.architecture }}{% endif %}</span>
+            {% if ocrmodel.script %}<span class="escr-task-sep" aria-hidden="true">·</span>
+            <a href="{% url 'user-models' %}?script_filter={{ ocrmodel.script.name|urlencode }}" title="{% trans 'Models for this script' %}">{{ ocrmodel.script.name }}</a>{% endif %}
+            <span class="escr-task-sep" aria-hidden="true">·</span>
+            <span>{{ ocrmodel.file_size|filesizeformat }}</span>
+        </p>
+        <div class="escr-page-actions">
+            {% if card.mine and ocrmodel.training %}
+            <form method="post" action="{% url 'model-cancel-training' ocrmodel.pk %}?next={{ request.path|urlencode }}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-secondary">{% icon "circle-stop" %}{% trans "Cancel training" %}</button>
+            </form>
+            {% endif %}
+            {% if may_publish %}
+            <form method="post" action="{% url 'model-public' ocrmodel.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="public" value="{{ ocrmodel.public|yesno:'0,1' }}">
+                {% if ocrmodel.public %}
+                <button type="submit" class="btn btn-secondary">{% icon "lock" %}{% trans "Make private" %}</button>
+                {% else %}
+                <button type="submit" class="btn btn-secondary">{% icon "globe" %}{% trans "Make public" %}</button>
+                {% endif %}
+            </form>
+            {% endif %}
+            {% if card.can_delete %}
+            <button type="button" class="btn btn-secondary" data-escr-model-delete="{% url 'model-delete' ocrmodel.pk %}" data-name="{{ ocrmodel.name }}">{% icon "trash-2" %}{% trans "Delete" %}</button>
+            {% endif %}
+            {% if card.can_share %}
+            <a class="btn btn-secondary" href="{% url 'model-rights' ocrmodel.pk %}">{% icon "share-2" %}{% trans "Share" %}</a>
+            {% endif %}
+            {% if ocrmodel.file %}
+            <a class="btn btn-primary" href="{{ ocrmodel.file.url }}" download>{% icon "download" %}{% trans "Download" %}</a>
+            {% endif %}
+        </div>
+    </header>
+
+    <dl class="escr-task-facts">
+        {% if not training %}{# else its training's figures say it #}
+        <div class="escr-task-fact">
+            <dt>{% trans "Accuracy" %}</dt>
+            <dd>{% if ocrmodel.training_accuracy %}{{ ocrmodel.accuracy_percent|floatformat:1 }}%
+                {% if ocrmodel.training_epoch %}<span class="escr-task-fact-hint">{% blocktrans with epoch=ocrmodel.training_epoch %}at epoch {{ epoch }}{% endblocktrans %}</span>{% endif %}
+                {% else %}<span class="escr-muted">—</span>{% endif %}</dd>
+        </div>
+        {% endif %}
+        {% if ocrmodel.parent %}
+        <div class="escr-task-fact">
+            <dt>{% trans "Trained from" %}</dt>
+            <dd>{% if parent_readable %}<a href="{% url 'model-detail' ocrmodel.parent_id %}">{{ ocrmodel.parent.name }}</a>{% else %}{{ ocrmodel.parent.name }}{% endif %}</dd>
+        </div>
+        {% endif %}
+        <div class="escr-task-fact">
+            <dt>{% trans "Access" %}</dt>
+            <dd>{{ card.right }}
+                {% if not card.mine and ocrmodel.owner %}<span class="escr-task-fact-hint">{% blocktrans with owner=ocrmodel.owner.username %}by {{ owner }}{% endblocktrans %}</span>{% endif %}</dd>
+        </div>
+        <div class="escr-task-fact">
+            <dt>{% trans "Updated" %}</dt>
+            <dd><time datetime="{{ ocrmodel.version_updated_at|date:'c' }}">{{ ocrmodel.version_updated_at|date:"M j, Y" }}</time>
+                <span class="escr-task-fact-hint">{% blocktrans with date=ocrmodel.version_created_at|date:"M j, Y" %}added {{ date }}{% endblocktrans %}</span></dd>
+        </div>
+    </dl>
+
+    {% if training %}
+    <section class="escr-task-training" aria-labelledby="escr-model-training-title">
+        <div class="escr-task-training-head">
+            <h2 id="escr-model-training-title">{% icon "activity" 16 %}{% trans "Last training" %}</h2>
+            <a href="{% url 'training-run' training.run.pk %}">{% trans "Full report" %}</a>
+        </div>
+        {% include "escr_custom/runs/summary.html" %}
+    </section>
+    {% endif %}
+
+    {% if versions %}
+    <section class="escr-tasks-list" aria-labelledby="escr-model-versions-title">
+        <h2 id="escr-model-versions-title">{% trans "Epoch versions" %}</h2>
+        <table class="table escr-tasks-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Epoch" %}</th>
+                    <th class="escr-num">{% trans "Accuracy" %}</th>
+                    <th class="escr-tasks-actions"><span class="sr-only">{% trans "Actions" %}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for version in versions %}
+                <tr>
+                    <td>{% blocktrans with epoch=version.training_epoch %}Epoch {{ epoch }}{% endblocktrans %}</td>
+                    <td class="escr-num">{{ version.accuracy_percent|floatformat:1 }}%</td>
+                    <td class="escr-tasks-actions"><a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ version.file.url }}" download aria-label="{% blocktrans with epoch=version.training_epoch %}Download epoch {{ epoch }}{% endblocktrans %}" title="{% trans 'Download' %}">{% icon "download" %}</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+
+    {% if uses %}
+    <section class="escr-tasks-list" aria-labelledby="escr-model-documents-title">
+        <h2 id="escr-model-documents-title">{% trans "Documents" %}</h2>
+        <table class="table escr-tasks-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Document" %}</th>
+                    <th>{% trans "Trained on" %}</th>
+                    <th>{% trans "Last used" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for use in uses %}
+                <tr>
+                    <td class="escr-tasks-label"><a href="{% url 'document-detail' use.document.pk %}">{{ use.document.name }}</a>
+                        {% if use.document.project %}<span class="escr-tasks-sub">{{ use.document.project.name }}</span>{% endif %}</td>
+                    <td>{% if use.trained_on %}<time datetime="{{ use.trained_on|date:'c' }}">{{ use.trained_on|date:"M j, Y" }}</time>{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td>{% if use.executed_on %}<time datetime="{{ use.executed_on|date:'c' }}">{{ use.executed_on|date:"M j, Y" }}</time>{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+
+    {% if children %}
+    <section class="escr-tasks-list" aria-labelledby="escr-model-children-title">
+        <h2 id="escr-model-children-title">{% trans "Trained from this model" %}</h2>
+        <table class="table escr-tasks-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Model" %}</th>
+                    <th>{% trans "Script" %}</th>
+                    <th class="escr-num">{% trans "Accuracy" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for child in children %}
+                <tr>
+                    <td><a href="{% url 'model-detail' child.pk %}">{{ child.name }}</a></td>
+                    <td>{% if child.script %}{{ child.script.name }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                    <td class="escr-num">{% if child.training_accuracy %}{{ child.accuracy_percent|floatformat:1 }}%{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+</div>
+{% if card.can_delete %}
+{% trans "Delete this model?" as delete_title %}{% trans "Its file and its epoch versions go, and the documents using it lose it. You cannot undo this action." as delete_text %}
+{% include "escr_custom/runs/delete_confirm.html" with kind="model" title=delete_title text=delete_text %}
+{% endif %}
+{% endblock %}
+
+{% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

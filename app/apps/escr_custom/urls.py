@@ -24,6 +24,7 @@ urlpatterns = [
     path('quotas/runpod/<int:pk>/cancel/', CancelWaiting.as_view(), name='remote-training-cancel'),
     path('quotas/<int:pk>/stop/', StopTraining.as_view(), name='training-stop'),
     path('', include('escr_custom.runs.urls')),
+    path('', include('escr_custom.ocrmodels.urls')),
     path('profile/', Profile.as_view()),
     path('profile/apikey/', ApiKey.as_view()),
     path('profile/files/', Files.as_view()),

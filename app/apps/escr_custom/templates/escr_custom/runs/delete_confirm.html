@@ -1,18 +1,19 @@
 {% load i18n escr_ui %}
 {% comment %}
-The question before a run is deleted, in EscrConfirmModal's markup (its styles
-ship on every page). A button with data-escr-run-delete="<url>" and
-data-name opens it; the click is caught on the document, as the list is
-refreshed in place while a training runs (live.html).
+The question before a run or a model is deleted, in EscrConfirmModal's markup
+(its styles ship on every page). Takes kind ("run" or "model"), title and text.
+A button with data-escr-<kind>-delete="<url>" and data-name opens it; the click
+is caught on the document, as lists are refreshed in place while a training
+runs (live.html).
 {% endcomment %}
-<div class="escr-modal-backdrop escr-confirm-modal" id="escr-run-delete" role="dialog" aria-modal="true" aria-labelledby="escr-run-delete-title" hidden>
+<div class="escr-modal-backdrop escr-confirm-modal" id="escr-{{ kind }}-delete" role="dialog" aria-modal="true" aria-labelledby="escr-{{ kind }}-delete-title" hidden>
     <div class="escr-modal">
         <div class="escr-modal-header">
-            <h2 class="confirm-header--danger" id="escr-run-delete-title">{% icon "triangle-exclamation-point" 20 %}{% trans "Delete this training run?" %}</h2>
+            <h2 class="confirm-header--danger" id="escr-{{ kind }}-delete-title">{% icon "triangle-exclamation-point" 20 %}{{ title }}</h2>
         </div>
         <div class="escr-modal-content">
             <h3 data-name></h3>
-            <p>{% trans "Its curves and every epoch's figures go; its model, if it still exists, is kept. You cannot undo this action." %}</p>
+            <p>{{ text }}</p>
         </div>
         <form class="modal-actions" method="post">
             {% csrf_token %}
@@ -23,17 +24,17 @@ refreshed in place while a training runs (live.html).
 </div>
 <script>
 (() => {
-    const modal = document.getElementById("escr-run-delete");
+    const modal = document.getElementById("escr-{{ kind|escapejs }}-delete");
     let opener = null;
     const close = () => {
         modal.hidden = true;
         if (opener) opener.focus();
     };
     document.addEventListener("click", (event) => {
-        const button = event.target.closest("[data-escr-run-delete]");
+        const button = event.target.closest("[data-escr-{{ kind|escapejs }}-delete]");
         if (button) {
             opener = button;
-            modal.querySelector("form").action = button.dataset.escrRunDelete;
+            modal.querySelector("form").action = button.getAttribute("data-escr-{{ kind|escapejs }}-delete");
             modal.querySelector("[data-name]").textContent = button.dataset.name;
             modal.hidden = false;
             modal.querySelector("[data-cancel]").focus();

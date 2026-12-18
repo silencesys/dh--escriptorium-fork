@@ -215,7 +215,8 @@ def _wrap_trainer(original):
         if _current['task_id']:
             # on RunPod the pod is told instead (remote/views.py)
             kwargs['callbacks'] = [*(kwargs.get('callbacks') or []), stopping.callback(_current['task_id'])]
-        return original(*args, **kwargs)
+        from escr_custom.remote.bundle import use_freeze_backbone
+        return original(*args, **use_freeze_backbone(kwargs))
     trainer.__wrapped__ = original
     return trainer
 

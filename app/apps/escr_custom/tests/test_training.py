@@ -370,7 +370,12 @@ class HooksTestCase(SimpleTestCase):
         tasks.recognition_training_classes('TorchVGSLModel')
         trainer = mock.Mock()
         hooks._wrap_trainer(trainer)(accelerator='cpu')
-        trainer.assert_called_once_with(accelerator='cpu', max_epochs=12, min_epochs=2, freeze_backbone=300)
+        kwargs = trainer.call_args.kwargs
+        self.assertEqual((kwargs['accelerator'], kwargs['max_epochs'], kwargs['min_epochs']), ('cpu', 12, 2))
+        # kraken's own freezing fails on VGSL models: our callback does it
+        self.assertNotIn('freeze_backbone', kwargs)
+        self.assertEqual([cb.unfreeze_at_iteration for cb in kwargs['callbacks']
+                          if type(cb).__name__ == 'FreezeBackbone'], [300])
 
     def test_gradients_are_clipped_only_when_chosen(self):
         # as upstream trains; kraken's modules never read these from their config

@@ -268,6 +268,37 @@ def validation_loss():
     return ValidationLoss()
 
 
+def use_freeze_backbone(kwargs):
+    """Takes `freeze_backbone` out of a KrakenTrainer's keyword arguments and
+    adds our callback for it instead: kraken 7.2's own one indexes the model
+    (`net[:-1]`) where a VGSL model keeps its layers in `net.nn`, and fails
+    before the first step."""
+    steps = kwargs.pop('freeze_backbone', 0) or 0
+    if steps > 0:
+        kwargs['callbacks'] = [*(kwargs.get('callbacks') or []), freeze_backbone(steps)]
+    return kwargs
+
+
+def freeze_backbone(steps):
+    """A callback that trains only the model's last layer for its first
+    `steps` steps, as kraken's KrakenFreezeBackbone means to."""
+    from kraken.train.utils import KrakenFreezeBackbone
+
+    class FreezeBackbone(KrakenFreezeBackbone):
+        def on_train_start(self, trainer, pl_module):
+            self.freeze(pl_module.net.nn[:-1])
+
+        def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+            if trainer.global_step == self.unfreeze_at_iteration:
+                for opt_idx, optimizer in enumerate(trainer.optimizers):
+                    num_param_groups = len(optimizer.param_groups)
+                    self.unfreeze_and_add_param_group(modules=pl_module.net.nn[:-1], optimizer=optimizer,
+                                                      train_bn=True)
+                    self._store(pl_module, opt_idx, num_param_groups, optimizer.param_groups)
+
+    return FreezeBackbone(steps)
+
+
 # what the training's numbers say besides lightning's own metrics
 EXTRA_PREFIX = 'escr_'
 MAX_METRICS = 60

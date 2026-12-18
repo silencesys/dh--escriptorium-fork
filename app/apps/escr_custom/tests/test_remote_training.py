@@ -129,6 +129,28 @@ class BundleTestCase(SimpleTestCase):
         with self.assertRaises(TypeError):
             bundle.pack(DataConfig(training_data=[object()]), bundle.Packer())
 
+    def test_freeze_backbone_trains_only_the_last_layer_first(self):
+        # kraken 7.2's own callback indexes the model instead of its layers (net.nn)
+        import torch
+        from kraken.lib.vgsl import TorchVGSLModel
+        module = torch.nn.Module()
+        module.net = net = TorchVGSLModel(vgsl='[1,48,0,1 Cr3,3,8 Lbx16 O1c10]')
+        trainer = type('Trainer', (), {'global_step': 0, 'optimizers': [torch.optim.AdamW(net.parameters())]})()
+        kwargs = bundle.use_freeze_backbone({'freeze_backbone': 5, 'callbacks': ['checkpoint']})
+        self.assertNotIn('freeze_backbone', kwargs)
+        self.assertEqual(kwargs['callbacks'][0], 'checkpoint')
+        callback = kwargs['callbacks'][1]
+
+        callback.on_train_start(trainer, module)
+        callback.on_train_batch_start(trainer, module, None, 0)
+        self.assertFalse(any(p.requires_grad for p in net.nn[:-1].parameters()))
+        self.assertTrue(all(p.requires_grad for p in net.nn[-1].parameters()))
+        trainer.global_step = 5
+        callback.on_train_batch_start(trainer, module, None, 0)
+        self.assertTrue(all(p.requires_grad for p in net.parameters()))
+
+        self.assertEqual(bundle.use_freeze_backbone({'freeze_backbone': 0}), {})
+
 
 class FakeSession:
     kind = 'recognition'

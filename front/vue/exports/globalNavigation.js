@@ -8,6 +8,7 @@ import "../index.css";
 import "../components/Button/Button.css";
 import "../components/Modal/Modal.css";
 import "../components/ConfirmModal/ConfirmModal.css";
+import "../components/SegmentedButtonGroup/SegmentedButtonGroup.css";
 import "../../custom/index.css";
 import enhanceFileDrops from "../../custom/fileDrop";
 import enhanceCharts from "../../custom/charts";

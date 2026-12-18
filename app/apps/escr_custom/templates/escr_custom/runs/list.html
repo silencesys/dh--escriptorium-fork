@@ -65,7 +65,8 @@ training.css.
         {% endif %}
     </section>
 </div>
-{% include "escr_custom/runs/delete_confirm.html" %}
+{% trans "Delete this training run?" as delete_title %}{% trans "Its curves and every epoch's figures go; its model, if it still exists, is kept. You cannot undo this action." as delete_text %}
+{% include "escr_custom/runs/delete_confirm.html" with kind="run" title=delete_title text=delete_text %}
 {% endblock %}
 
 {% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

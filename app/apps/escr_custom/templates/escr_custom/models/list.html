@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% load i18n escr_ui %}
+{% comment %}
+Models in the new UI (escr_custom.ocrmodels.views.Models; the legacy UI keeps
+core/models_list/main.html): cards, or a table one switch away (remembered as
+the Vue lists remember theirs). Models have no images: a card shows its last
+training's curve instead, when the viewer ran one.
+Styles: front/custom/models.css.
+{% endcomment %}
+{% block head_title %}{% trans "Models" %}{% endblock %}
+
+{% block body %}
+<div class="escr-models">
+    <header class="escr-page-head">
+        <h1>{% trans "Models" %}</h1>
+        <div class="escr-page-actions">
+            <div class="escr-segmented-button-group escr-segmented-button-group--secondary escr-view-switch" role="group" aria-label="{% trans 'Show as' %}">
+                <div><input id="escr-models-grid" type="radio" class="sr-only" name="models-display-mode" value="grid" aria-label="{% trans 'Cards' %}" checked><label for="escr-models-grid" title="{% trans 'Cards' %}">{% icon "layout-grid" %}</label></div>
+                <div><input id="escr-models-list" type="radio" class="sr-only" name="models-display-mode" value="list" aria-label="{% trans 'List' %}"><label for="escr-models-list" title="{% trans 'List' %}">{% icon "list" %}</label></div>
+            </div>
+            <script>
+            (() => {
+                const key = "models-display-mode";
+                if (localStorage.getItem(key) === "list") document.getElementById("escr-models-list").checked = true;
+                document.getElementsByName(key).forEach((input) => input.addEventListener("change", () => {
+                    localStorage.setItem(key, input.value);
+                }));
+            })();
+            </script>
+            <a class="btn btn-secondary" href="https://htrmopo.inria.fr/catalog" target="_blank" rel="noopener">{% trans "Find a model" %}</a>
+            <a class="btn btn-secondary" href="https://htrmopo.inria.fr/upload" target="_blank" rel="noopener">{% trans "Publish a model" %}</a>
+            <a class="btn btn-primary" href="{% url 'model-upload' %}">{% trans "Upload a model" %}</a>
+        </div>
+        <p class="escr-page-sub">
+            {% blocktrans count n=paginator.count %}{{ n }} model{% plural %}{{ n }} models{% endblocktrans %}
+            {% if script_filter %}<span class="escr-task-sep" aria-hidden="true">·</span>
+            <a class="escr-models-filter" href="{% url 'user-models' %}" title="{% trans 'Show every script' %}">{% blocktrans %}Script: {{ script_filter }}{% endblocktrans %}{% icon "x" 14 %}</a>{% endif %}
+            {% if MODELS_VERSION_RETENTION %}<span class="escr-task-sep" aria-hidden="true">·</span>
+            {% blocktrans count days=MODELS_VERSION_RETENTION %}Epoch versions are kept for {{ days }} day{% plural %}Epoch versions are kept for {{ days }} days{% endblocktrans %}{% endif %}
+        </p>
+    </header>
+
+    <div class="escr-models-views" data-escr-live="models" data-active="{{ active|yesno:'true,false' }}">
+        {% if models %}
+        <ul class="escr-card-grid escr-models-grid">
+            {% for model in models %}
+            <li class="escr-grid-card escr-model-card">
+                <div class="escr-grid-card-body">
+                    <div class="escr-model-card-head">
+                        <h3 class="escr-grid-card-title"><a class="escr-grid-card-link" href="{% url 'model-detail' model.pk %}">{{ model.name }}</a></h3>
+                        {% if model.card.state %}
+                        <span class="escr-state escr-state--{{ model.card.state.key }}">{% icon model.card.state.icon 14 %}{{ model.card.state.label }}</span>
+                        {% else %}
+                        <span class="escr-model-right escr-model-right--{{ model.card.right_key }}">{{ model.card.right }}</span>
+                        {% endif %}
+                    </div>
+                    <p class="escr-grid-card-meta">{{ model.card.role }}{% if model.script %} · {{ model.script.name }}{% endif %} · {{ model.file_size|filesizeformat }}</p>
+                    {% if model.card.spark %}
+                    <div class="escr-model-curve">
+                        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="{{ model.card.spark }}"/></svg>
+                        <span>{% blocktrans with label=model.card.spark_label count epochs=model.card.epochs %}{{ label }} · {{ epochs }} epoch{% plural %}{{ label }} · {{ epochs }} epochs{% endblocktrans %}</span>
+                    </div>
+                    {% endif %}
+                    <div class="escr-model-card-foot">
+                        <span class="escr-model-score">{% if model.training_accuracy %}<strong>{{ model.accuracy_percent|floatformat:1 }}%</strong> {% trans "accuracy" %}{% else %}<span class="escr-muted">{% trans "No accuracy yet" %}</span>{% endif %}</span>
+                        <span class="escr-model-card-actions">{% include "escr_custom/models/actions.html" %}</span>
+                    </div>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+
+        <section class="escr-tasks-list escr-models-table" aria-label="{% trans 'Models' %}">
+            <table class="table escr-tasks-table">
+                <thead>
+                    <tr>
+                        <th>{% trans "Model" %}</th>
+                        <th>{% trans "Script" %}</th>
+                        <th class="escr-num">{% trans "Accuracy" %}</th>
+                        <th class="escr-num">{% trans "Size" %}</th>
+                        <th>{% trans "Trained from" %}</th>
+                        <th>{% trans "Access" %}</th>
+                        <th class="escr-tasks-actions"><span class="sr-only">{% trans "Actions" %}</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for model in models %}
+                    <tr>
+                        <td class="escr-tasks-label"><a href="{% url 'model-detail' model.pk %}">{{ model.name }}</a>
+                            <span class="escr-tasks-sub">{{ model.card.role }}{% if model.architecture %} · {{ model.architecture }}{% endif %}{% if model.card.state %} · <span class="escr-state escr-state--{{ model.card.state.key }}">{% icon model.card.state.icon 12 %}{{ model.card.state.label }}</span>{% endif %}</span></td>
+                        <td>{% if model.script %}<a class="escr-models-script" href="?script_filter={{ model.script.name|urlencode }}" title="{% trans 'Only this script' %}">{{ model.script.name }}</a>{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                        <td class="escr-num">{% if model.training_accuracy %}{{ model.accuracy_percent|floatformat:1 }}%{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                        <td class="escr-num">{{ model.file_size|filesizeformat }}</td>
+                        <td>{% if model.parent_readable %}<a href="{% url 'model-detail' model.parent_id %}">{{ model.parent.name }}</a>{% elif model.parent %}{{ model.parent.name }}{% else %}<span class="escr-muted">—</span>{% endif %}</td>
+                        <td>{{ model.card.right }}</td>
+                        <td class="escr-tasks-actions">{% include "escr_custom/models/actions.html" %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+        {% else %}
+        <p class="escr-models-empty">{% if script_filter %}{% blocktrans %}No model for the {{ script_filter }} script.{% endblocktrans %}{% else %}{% trans "No model yet. Train one, upload one, or find one in the catalog." %}{% endif %}</p>
+        {% endif %}
+    </div>
+    {% include 'includes/pagination.html' %}
+</div>
+{% trans "Delete this model?" as delete_title %}{% trans "Its file and its epoch versions go, and the documents using it lose it. You cannot undo this action." as delete_text %}
+{% include "escr_custom/runs/delete_confirm.html" with kind="model" title=delete_title text=delete_text %}
+{% endblock %}
+
+{% block extrascript %}{% include "escr_custom/tasks/live.html" %}{% endblock %}

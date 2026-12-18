@@ -1,67 +1,192 @@
 /*
- * Models (Django pages: the models list and a document's models). Only CSS:
- * the page's header and notice are laid out here, Font Awesome glyphs are
- * redrawn with Lucide masks (in the text colour), actions become quiet icon
- * buttons and the rights badges subtle chips.
+ * Models: the list as cards or a table, and a model's page (our templates,
+ * escr_custom/templates/escr_custom/models); then upstream's models table, as
+ * a document's models still show it.
  */
-/* ---- page: title and buttons on one row, the notice below the table ---- */
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+
+/* ---- the list: cards, or the table (the header's switch) ---- */
+html:has(#main.escr-vue-enabled) .escr-models:has(#escr-models-list:checked) .escr-models-grid,
+html:has(#main.escr-vue-enabled) .escr-models:has(#escr-models-grid:checked) .escr-models-table {
+    display: none;
+}
+html:has(#main.escr-vue-enabled) .escr-models-table {
+    margin-top: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-models .pagination {
+    margin: 20px 0 0;
+}
+/* the script filter, under the title: one click takes it off */
+html:has(#main.escr-vue-enabled) .escr-models-filter {
+    display: inline-flex;
     align-items: center;
-    column-gap: 16px;
+    gap: 4px;
+    color: var(--text1);
 }
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > * {
-    grid-column: 1 / -1;
+html:has(#main.escr-vue-enabled) .escr-models-filter:hover {
+    color: var(--primary);
+    text-decoration: none;
 }
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > h1 {
-    grid-column: 1;
-    grid-row: 1;
+html:has(#main.escr-vue-enabled) .escr-models-filter .escr-icon {
+    color: var(--text3);
+}
+html:has(#main.escr-vue-enabled) .escr-models-script {
+    color: inherit;
+}
+html:has(#main.escr-vue-enabled) .escr-models-script:hover {
+    color: var(--primary);
+    text-decoration: none;
+}
+html:has(#main.escr-vue-enabled) .escr-models-empty {
     margin: 0;
-}
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .float-sm-right {
-    display: flex;
-    gap: 8px;
-    grid-column: 2;
-    grid-row: 1;
-    float: none;
-}
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > #models-table {
-    margin-top: var(--page-head-gap);
-}
-/* the primary action last, as in every header (headers.css) */
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .float-sm-right > .btn-success {
-    order: 1;
-}
-/* the retention notice: a quiet note under the list */
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .jumbotron {
-    order: 1;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 16px 0 0;
-    padding: 0 12px;
-    border: none;
-    border-radius: 0;
-    /* !important: upstream paints it as a card with !important */
-    background: none !important;
-    box-shadow: none;
-    text-align: left;
-}
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .jumbotron::before {
-    content: "";
-    flex: none;
-    width: 14px;
-    height: 14px;
-    background-color: var(--text3);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E") center / contain no-repeat;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-html:has(#main.escr-vue-enabled) body.models #main.escr-vue-enabled > .jumbotron .lead {
-    margin: 0;
-    font-size: 12.5px;
-    font-weight: 400;
+    padding: 48px 16px;
+    border: 1px dashed var(--divider);
+    border-radius: 12px;
     color: var(--text2);
+    font-size: 13px;
+    text-align: center;
+}
+
+/* a card: no cover (models have no images). Its name and its state or
+   access on one line, what it is, its last training's curve if any, then
+   its accuracy and its buttons (on hover or focus) at the bottom */
+html:has(#main.escr-vue-enabled) .escr-model-card .escr-grid-card-body {
+    flex: 1;
+    gap: 4px;
+    padding: 14px 14px 10px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-head .escr-grid-card-title {
+    min-width: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-head .escr-state {
+    flex: none;
+    font-size: 12px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-curve {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    margin-top: 8px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-curve svg {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    overflow: visible;
+}
+html:has(#main.escr-vue-enabled) .escr-model-curve path {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+html:has(#main.escr-vue-enabled) .escr-model-curve span {
+    flex: none;
+    color: var(--text3);
+    font-size: 11.5px;
+    line-height: 16px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+    margin-top: auto;
+    padding-top: 8px;
+    font-size: 12px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-score {
+    color: var(--text2);
+    white-space: nowrap;
+}
+html:has(#main.escr-vue-enabled) .escr-model-score strong {
+    color: var(--text1);
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+/* above the link that covers the card */
+html:has(#main.escr-vue-enabled) .escr-model-card-actions {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    gap: 4px;
+    /* the last icon's edge on the card's content edge */
+    margin-right: -6px;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+html:has(#main.escr-vue-enabled) .escr-model-card:is(:hover, :focus-within) .escr-model-card-actions {
+    opacity: 1;
+}
+@media (hover: none) {
+    html:has(#main.escr-vue-enabled) .escr-model-card-actions {
+        opacity: 1;
+    }
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-actions .escr-button {
+    color: var(--text2);
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-actions .escr-button:hover {
+    background-color: var(--nav-active);
+    color: var(--text1);
+}
+html:has(#main.escr-vue-enabled) .escr-model-card-actions [data-escr-model-delete]:hover {
+    color: var(--alert);
+}
+html:has(#main.escr-vue-enabled) .escr-model-right {
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background-color: var(--nav-active);
+    color: var(--text2);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 22px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-right--owner {
+    background-color: var(--selected-background);
+    color: var(--primary);
+}
+html:has(#main.escr-vue-enabled) .escr-model-right--public {
+    background-color: color-mix(in srgb, var(--status-success) 14%, transparent);
+    color: var(--status-success);
+}
+html:has(#main.escr-vue-enabled) .escr-models-table th {
+    white-space: nowrap;
+}
+/* the rows' buttons: side by side, only deleting turns red */
+html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-actions .escr-button {
+    display: inline-flex;
+}
+html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-actions a.escr-button:hover {
+    color: var(--text1);
+}
+html:has(#main.escr-vue-enabled) :is(.escr-models, .escr-model) .escr-tasks-actions .escr-button + .escr-button {
+    margin-left: 4px;
+}
+
+/* ---- a model's page: its sections 32px apart, as a task's ---- */
+html:has(#main.escr-vue-enabled) .escr-model > .escr-tasks-list {
+    margin: 0 0 32px;
+}
+html:has(#main.escr-vue-enabled) .escr-model .escr-page-actions > form {
+    display: contents;
+}
+html:has(#main.escr-vue-enabled) .escr-model .escr-task-state > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }
 
 /* ---- icons: Lucide outlines in place of the Font Awesome glyphs ---- */
