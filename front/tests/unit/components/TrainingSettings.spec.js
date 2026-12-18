@@ -52,3 +52,32 @@ describe("TrainingSettings gradient clipping", () => {
         expect(await custom("recognizer", { gradient_clip_val: "" })).toEqual({});
     });
 });
+
+describe("TrainingSettings validation collection", () => {
+    const withCollections = async (modelType, fields, collections) => {
+        const wrapper = mount(TrainingSettings, { propsData: { modelType, collections } });
+        await new Promise((resolve) => setTimeout(resolve));
+        await wrapper.setData({ mode: "custom" });
+        Object.assign(wrapper.vm.fields, fields);
+        return wrapper.vm.options;
+    };
+    const others = [{ id: 7, name: "Held out" }];
+
+    it("validates on the picked collection, segmentation too", async () => {
+        const fields = {
+            validation: "collection", validation_collection: "7", validation_pages: "3",
+        };
+        expect(await withCollections("segmenter", fields, others))
+            .toEqual({ validation: "collection", validation_collection: 7 });
+    });
+
+    it("asks the server for one when none is picked", async () => {
+        expect(await withCollections("recognizer", { validation: "collection" }, others))
+            .toEqual({ validation: "collection" });
+    });
+
+    it("holds out images when there is no other collection", async () => {
+        expect(await withCollections("recognizer", { validation: "collection" }, []))
+            .toEqual({});
+    });
+});

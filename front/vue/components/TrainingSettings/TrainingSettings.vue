@@ -260,7 +260,7 @@
                 <legend>Validation</legend>
                 <div class="escr-settings-grid">
                     <label
-                        v-if="isRecognition"
+                        v-if="isRecognition || collections.length"
                         class="escr-setting escr-setting--wide"
                     >
                         <span>Validate on</span>
@@ -269,7 +269,43 @@
                             :disabled="disabled"
                         >
                             <option value="">Whole images, never trained on</option>
-                            <option value="lines">Random lines from every image</option>
+                            <option
+                                v-if="collections.length"
+                                value="collection"
+                            >
+                                Another collection
+                            </option>
+                            <option
+                                v-if="isRecognition"
+                                value="lines"
+                            >
+                                Random lines from every image
+                            </option>
+                        </select>
+                    </label>
+                    <label
+                        v-if="validationMode === 'collection'"
+                        class="escr-setting escr-setting--wide"
+                        title="Images in both collections aren't trained on"
+                    >
+                        <span>Collection</span>
+                        <select
+                            v-model="fields.validation_collection"
+                            :disabled="disabled"
+                        >
+                            <option
+                                value=""
+                                disabled
+                            >
+                                Pick a collection
+                            </option>
+                            <option
+                                v-for="c in collections"
+                                :key="c.id"
+                                :value="String(c.id)"
+                            >
+                                {{ c.name }}
+                            </option>
                         </select>
                     </label>
                     <template v-if="holdsOutImages">
@@ -427,6 +463,13 @@ export default {
             type: Boolean,
             default: false,
         },
+        /**
+         * The user's other collections, to validate on one: [{id, name}]
+         */
+        collections: {
+            type: Array,
+            default: () => [],
+        },
     },
     data() {
         return {
@@ -457,6 +500,7 @@ export default {
                 augment: false,
                 normalization: "",
                 validation: "",
+                validation_collection: "",
                 validation_pages: "",
                 validation_spread: "",
                 extra: "",
@@ -507,10 +551,16 @@ export default {
             return byArch[arch] || Object.values(byArch)[0] || {};
         },
         /**
-         * Whether whole images are held out (segmentation always does)
+         * "" (whole images held out), "collection" or "lines" (recognition only)
          */
+        validationMode() {
+            const mode = this.fields.validation;
+            if (mode === "lines" && !this.isRecognition) return "";
+            if (mode === "collection" && !this.collections.length) return "";
+            return mode;
+        },
         holdsOutImages() {
-            return !this.isRecognition || this.fields.validation !== "lines";
+            return this.validationMode === "";
         },
         scheduleParams() {
             return SCHEDULE_PARAMS[this.fields.schedule || this.defaults.schedule] || [];
@@ -555,8 +605,14 @@ export default {
             if (f.schedule) options.schedule = f.schedule;
             if (f.augment) options.augment = true;
             if (f.normalization) options.normalization = f.normalization;
-            if (!this.holdsOutImages) options.validation = "lines";
-            else if (f.validation_spread) options.validation_spread = f.validation_spread;
+            if (this.validationMode === "lines") options.validation = "lines";
+            else if (this.validationMode === "collection") {
+                // none picked yet: the server asks for one
+                options.validation = "collection";
+                if (f.validation_collection) {
+                    options.validation_collection = Number(f.validation_collection);
+                }
+            } else if (f.validation_spread) options.validation_spread = f.validation_spread;
             if (this.isRecognition && !this.hasBaseModel && f.architecture) {
                 options.architecture = f.architecture;
             }

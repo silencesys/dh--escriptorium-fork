@@ -97,9 +97,11 @@ class TrainingOptionsSerializer(serializers.Serializer):
     # data
     augment = serializers.BooleanField(required=False)
     normalization = serializers.ChoiceField(required=False, choices=NORMALIZATIONS)
-    # validation: whole images held out (validation.py), or upstream's random
-    # lines (recognition only)
-    validation = serializers.ChoiceField(required=False, choices=['pages', 'lines'])
+    # validation: whole images held out (validation.py), another collection
+    # of the user's (checked by the view), or upstream's random lines
+    # (recognition only)
+    validation = serializers.ChoiceField(required=False, choices=['pages', 'collection', 'lines'])
+    validation_collection = serializers.IntegerField(required=False, min_value=1)
     validation_pages = serializers.IntegerField(required=False, min_value=1, max_value=10_000)
     validation_spread = serializers.ChoiceField(required=False, choices=SPREADS)
     # recognition only
@@ -144,6 +146,11 @@ class TrainingOptionsSerializer(serializers.Serializer):
             if data.get('validation') == 'lines':
                 raise serializers.ValidationError(
                     {'validation': 'Segmentation always validates on whole images.'})
+        if data.get('validation') == 'collection' and 'validation_collection' not in data:
+            raise serializers.ValidationError({'validation_collection': 'Pick a collection to validate on.'})
+        if data.get('validation') != 'collection' and 'validation_collection' in data:
+            raise serializers.ValidationError(
+                {'validation_collection': 'Only when validating on a collection (validation: "collection").'})
         limit = max_batch_size()
         if data.get('batch_size', 0) > limit:
             raise serializers.ValidationError(
@@ -266,6 +273,8 @@ def split(options):
         'architecture': ARCHITECTURES.get(options.get('architecture')),
         'batch_size': options.get('batch_size'),
         'validation': None if options.get('validation') == 'lines' else {
+            'collection': options['validation_collection'],
+        } if options.get('validation') == 'collection' else {
             'pages': options.get('validation_pages', DEFAULT_RULE['pages']),
             'spread': options.get('validation_spread', DEFAULT_RULE['spread']),
         },

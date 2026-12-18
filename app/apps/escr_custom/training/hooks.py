@@ -16,13 +16,13 @@ up in core.tasks at run time are wrapped:
   OWN_BATCH_SIZE), with or without options;
 - KrakenTrainer: gets the epoch limits, the backbone freezing and, if chosen,
   the gradient clipping and accumulation, and (for every training, with
-  options or not) our recorder of each epoch's figures (escr_custom/runs) and the check for a stop asked from its task page
-  (stopping.py);
+  options or not) our recorder of each epoch's figures (escr_custom/runs) and
+  the check for a stop asked from its task page (stopping.py);
 - train_ / segtrain_ and the dataset builders they call with upstream's
   training and validation slices (make_recognition_segmentation,
   make_segmentation_training_data): every training, with options or not,
-  validates on whole images held out by a rule (validation.py) instead,
-  unless its options ask for upstream's random lines.
+  validates on whole images held out by a rule, or on another collection's
+  (validation.py) instead, unless its options ask for upstream's random lines.
 
 Apart from that batch size and those images, the wrapped names behave
 exactly like the originals when no options are set.
@@ -252,7 +252,7 @@ def _wrap_dataset(original, is_training_slice, unit):
         if callable(held_out['split']):
             held_out['split'] = held_out['split']()
             if held_out['split']:
-                training, validating, _description = held_out['split']
+                training, validating, *_rest = held_out['split']
                 logger.info('Validating on %s held-out %s, training on %s',
                             len(validating), unit, len(training))
         split = held_out['split']
@@ -273,7 +273,7 @@ def _wrap_dataset(original, is_training_slice, unit):
 
 def _is_training_lines(lines, split):
     # upstream's training slice: all its lines but the first tenth
-    total = len(split[0]) + len(split[1])
+    total = split[3]
     return len(lines) == total - int(total / 10)
 
 

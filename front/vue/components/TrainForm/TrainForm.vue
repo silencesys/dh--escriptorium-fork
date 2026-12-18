@@ -95,6 +95,7 @@
             :model-type="modelType"
             :has-base-model="!!form.model"
             :on-gpu="target === 'runpod'"
+            :collections="validationCollections"
             :disabled="isSubmitting"
             :errors="optionErrors"
         />
@@ -170,8 +171,15 @@ export default {
         ...mapState("user", ["recognitionModels", "segmentationModels"]),
         ...mapState("collection", {
             currentCollection: (state) => state.currentCollection,
+            collections: (state) => state.collections,
             isCollectionDirty: (state) => state.dirty,
         }),
+        /**
+         * The user's collections to validate on: all but the one trained on
+         */
+        validationCollections() {
+            return (this.collections || []).filter((c) => c.id !== this.currentCollection.id);
+        },
         isValid() {
             // Require either a new name or an override of an existing model
             return (

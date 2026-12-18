@@ -37,7 +37,7 @@ from .options import (
     kraken_defaults,
     max_batch_size,
 )
-from .validation import SPREADS
+from .validation import SPREADS, check_collection
 
 JOBS = {
     RECOGNITION: (CollectionRecognizeSerializer, 'train_from_collection'),
@@ -146,6 +146,12 @@ class CollectionTrainingView(APIView):
         )
         if not options.is_valid():
             return Response({'options': options.errors}, status=status.HTTP_400_BAD_REQUEST)
+        if 'validation_collection' in options.validated_data:
+            error = check_collection(request.user, collection,
+                                     options.validated_data['validation_collection'], self.job)
+            if error:
+                return Response({'options': {'validation_collection': [error]}},
+                                status=status.HTTP_400_BAD_REQUEST)
 
         target = request.data.get('target') or 'server'
         if target not in ('server', 'runpod'):

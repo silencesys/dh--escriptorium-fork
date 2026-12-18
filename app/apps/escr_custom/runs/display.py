@@ -348,6 +348,10 @@ def settings_display(settings):
         merged.pop('lr', None)
     if 'max_epochs' in merged:
         merged.pop('epochs', None)
+    if 'validation' in merged:
+        # said in words by "Validated on" (a collection by its name, not its number)
+        for key in ('validation_collection', 'validation_pages', 'validation_spread'):
+            merged.pop(key, None)
     rows = []
     for key, value in merged.items():
         if isinstance(value, bool):

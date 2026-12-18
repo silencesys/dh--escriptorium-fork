@@ -17,7 +17,7 @@ from escr_custom.training.options import TrainingOptionsSerializer, split
 from escr_custom.training.validation import DEFAULT_RULE, pick
 
 from core import tasks
-from core.models import DocumentPart, LineTranscription, VirtualCollection
+from core.models import DocumentPart, LineTranscription, VirtualCollection, VirtualCollectionItem
 from core.tests.factory import CoreFactoryTestCase
 from reporting.models import TaskGroup
 
@@ -141,6 +141,11 @@ class ValidationRuleTestCase(SimpleTestCase):
         self.assertIsNone(split(serializer.validated_data)['validation'])
         self.assertFalse(validate({'validation': 'lines'}, job='segmentation')[0])
         self.assertFalse(validate({'validation_spread': 'middle'})[0])
+        ok, serializer = validate({'validation': 'collection', 'validation_collection': 5}, job='segmentation')
+        self.assertTrue(ok, serializer.errors)
+        self.assertEqual(split(serializer.validated_data)['validation'], {'collection': 5})
+        self.assertFalse(validate({'validation': 'collection'})[0])
+        self.assertFalse(validate({'validation_collection': 5})[0])
 
 
 def upstream_recognition(qs):
@@ -209,6 +214,43 @@ class HeldOutImagesTestCase(CoreFactoryTestCase):
         training, validating, _described = self.train(self.lines.filter(line__document_part=self.parts[0]))
         self.assertEqual(sum(len(s.lines) for s in training), 3)
         self.assertEqual(validating, [])
+
+    def validation_collection(self, *parts):
+        """Another collection: two images of a document of its own, and `parts`."""
+        document = self.factory.make_document()
+        layer = self.factory.make_transcription(document=document)
+        others = [self.factory.make_part(document=document) for _ in range(2)]
+        for part in others:
+            self.factory.make_content(part, amount=2, transcription=layer)
+        collection = VirtualCollection.objects.create(owner=self.factory.make_user(), name='Held out')
+        for part in others:
+            VirtualCollectionItem.objects.create(collection=collection, document_part=part, transcription_layer=layer)
+        for part in parts:
+            VirtualCollectionItem.objects.create(collection=collection, document_part=part,
+                                                 transcription_layer=self.lines.first().transcription)
+        return collection, others
+
+    def test_recognition_validates_on_another_collection(self):
+        # an image in both collections validates, and isn't trained on
+        collection, others = self.validation_collection(self.parts[0])
+        hooks._start(task=_Task, kwargs={hooks.OPTIONS_KWARG: {'validation': 'collection',
+                                                               'validation_collection': collection.pk}})
+        training, validating, described = self.train(self.lines)
+        self.assertEqual(self.recognition_images(validating), self.images([*others, self.parts[0]]))
+        self.assertEqual(sum(len(s.lines) for s in validating), 7)
+        self.assertEqual(self.recognition_images(training), self.images(self.parts[1:]))
+        self.assertEqual(described, '3 images of the collection “Held out”')
+
+    def test_segmentation_validates_on_another_collection(self):
+        collection, others = self.validation_collection(self.parts[0])
+        hooks._start(task=_SegTask, kwargs={hooks.OPTIONS_KWARG: {'validation': 'collection',
+                                                                  'validation_collection': collection.pk}})
+        qs = DocumentPart.objects.filter(pk__in=[p.pk for p in self.parts]).prefetch_related('lines')
+        training, validating = self.segtrain(qs)
+        self.assertEqual({d['doc'].imagename for d in validating},
+                         {p.image.path for p in [*others, self.parts[0]]})
+        self.assertEqual(len(training), 11)
+        hooks._end(task=_SegTask)
 
     def test_segmentation_validates_on_the_chosen_images(self):
         hooks._start(task=_SegTask, kwargs={hooks.OPTIONS_KWARG: {'validation_pages': 2,
@@ -411,6 +453,39 @@ class ApiTestCase(CoreFactoryTestCase):
                                         content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(delay.call_args.kwargs[hooks.OPTIONS_KWARG], {'epochs': 7})
+
+    def test_validating_on_another_collection(self):
+        document = self.factory.make_document(owner=self.user)
+        layer = self.factory.make_transcription(document=document)
+        parts = [self.factory.make_part(document=document) for _ in range(2)]
+        for part in parts:
+            self.factory.make_content(part, amount=1, transcription=layer)
+        VirtualCollectionItem.objects.create(collection=self.collection, document_part=parts[0],
+                                             transcription_layer=layer)
+        held_out = VirtualCollection.objects.create(owner=self.user, name='v')
+        theirs = VirtualCollection.objects.create(owner=self.factory.make_user(), name='t')
+        for collection in (held_out, theirs):
+            VirtualCollectionItem.objects.create(collection=collection, document_part=parts[1],
+                                                 transcription_layer=layer)
+
+        def post(pk):
+            options = {'validation': 'collection', 'validation_collection': pk}
+            with mock.patch.object(tasks.train_from_collection, 'delay') as delay:
+                response = self.client.post(self.url, {'model_name': 'm', 'options': options},
+                                            content_type='application/json')
+            return response, delay
+        for refused in (theirs.pk, self.collection.pk):
+            response, delay = post(refused)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('validation_collection', response.json()['options'])
+            delay.assert_not_called()
+        # every image it would train on is in it
+        VirtualCollectionItem.objects.create(collection=held_out, document_part=parts[0], transcription_layer=layer)
+        self.assertEqual(post(held_out.pk)[0].status_code, 400)
+        VirtualCollectionItem.objects.filter(collection=held_out, document_part=parts[0]).delete()
+        response, delay = post(held_out.pk)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(delay.call_args.kwargs[hooks.OPTIONS_KWARG]['validation_collection'], held_out.pk)
 
     def test_someone_elses_collection(self):
         other = self.factory.make_user()
