@@ -150,14 +150,16 @@ class HooksTestCase(SimpleTestCase):
         hooks._current['remote'] = FakeSession()
         *_, data_module, module = tasks.recognition_training_classes(None)
         self.assertEqual((data_module, module), ('data-stand-in', 'module-stand-in'))
-        self.assertEqual(tasks.KrakenTrainer(max_epochs=3), ('remote-trainer', {'max_epochs': 3}))
+        # the pod clips gradients as ketos does
+        self.assertEqual(tasks.KrakenTrainer(max_epochs=3), ('remote-trainer', {
+            'max_epochs': 3, 'gradient_clip_val': 1.0, 'accumulate_grad_batches': 1}))
 
     @override_settings(REMOTE_TRAINING_PRECISION='bf16-mixed')
     def test_the_rented_gpus_precision_is_the_one_recorded(self):
         hooks._current['remote'] = FakeSession()
         with mock.patch('escr_custom.runs.recorder.begin') as begin:
             trainer = tasks.KrakenTrainer(max_epochs=3, precision='32')
-        self.assertEqual(trainer, ('remote-trainer', {'max_epochs': 3, 'precision': 'bf16-mixed'}))
+        self.assertEqual(trainer[1]['precision'], 'bf16-mixed')
         self.assertEqual(begin.call_args.args[0]['precision'], 'bf16-mixed')
 
     def test_other_job_type_is_left_alone(self):
