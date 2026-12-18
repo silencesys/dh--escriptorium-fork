@@ -134,6 +134,12 @@ run eagerly). End-to-end tests: `e2e/run.sh`, see `e2e/README.md`.
   store, not ad-hoc `fetch`/axios calls in components.
 - Accessibility: icon-only buttons need an accessible name (`aria-label` or
   `title`); form fields need labels. The e2e suite relies on them.
+- **i18n**: mark the texts of Vue components for translation with
+  `v-translate` (the content of an element) or `$gettext("...")` (attributes,
+  scripts). `npm run gettext:extract` (needs GNU gettext) updates
+  `front/src/translations/template.pot` and the catalogs `de.po` and `fr.po`;
+  the builds compile them. Only components mounted after `gettextReady`
+  (`front/src/translations/index.js`) can use them.
 - Add or update a Jest test in `front/tests/unit/` for component logic.
 - Don't commit `front/dist/` or bump `package-lock.json` unless the change is
   about dependencies.
