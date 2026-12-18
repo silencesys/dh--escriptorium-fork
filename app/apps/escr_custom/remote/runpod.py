@@ -39,7 +39,7 @@ class RunPod:
             raise RunPodError('RUNPOD_API_KEY is not set for this service.')
         self._session = requests.Session()
         self._session.headers['Authorization'] = f'Bearer {key}'
-        self._gpus = None
+        self._catalog = None
 
     def __repr__(self):
         return '<RunPod client>'
@@ -113,23 +113,29 @@ class RunPod:
             params['minCudaVersion'] = min_cuda
         return self._request('GET', '/catalog/gpus', params=params).json().get('gpus') or []
 
-    def gpus(self, names):
-        """The GPU types we rent, in the order of names (RUNPOD_GPUS): a list of
-        {'id', 'name', 'memory'}. A name matches the types whose id or name has
-        all its words: "RTX 4000 Ada" matches the RTX 4000 Ada and its SFF."""
-        if self._gpus is None:
-            catalog = self.gpu_types()
-            found = {}
-            for name in names:
-                wanted = words(name)
-                for gpu in catalog:
-                    if gpu.get('id') and wanted <= words(f"{gpu['id']} {gpu.get('name', '')}"):
-                        found.setdefault(gpu['id'], {'id': gpu['id'],
-                                                     'name': gpu.get('name') or gpu['id'],
-                                                     'memory': gpu.get('memory')})
-            self._gpus = list(found.values())
-        return self._gpus
+    def gpus(self, cloud, max_price, min_memory, blackwell=True):
+        """The GPU types a pod may get in `cloud` (SECURE or COMMUNITY): those
+        RunPod rents there for at most max_price USD an hour, with at least
+        min_memory GB, that our pod images can use (Blackwell ones only if
+        `blackwell`); cheapest first, each {'id', 'name', 'memory', 'price',
+        'blackwell'}."""
+        if self._catalog is None:
+            self._catalog = self.gpu_types()
+        key = cloud.lower()
+        found = []
+        for gpu in self._catalog:
+            price = (gpu.get('price') or {}).get(key) or 0
+            name = f"{gpu.get('id')} {gpu.get('name', '')}"
+            if (gpu.get('id') and gpu.get(key) is not False and 0 < price <= max_price
+                    and (gpu.get('memory') or 0) >= min_memory and not UNSUPPORTED.search(name)
+                    and (blackwell or not BLACKWELL.search(name))):
+                found.append({'id': gpu['id'], 'name': gpu.get('name') or gpu['id'],
+                              'memory': gpu.get('memory'), 'price': price,
+                              'blackwell': bool(BLACKWELL.search(name))})
+        return sorted(found, key=lambda gpu: (gpu['price'], gpu['name']))
 
 
-def words(text):
-    return set(re.findall(r'[a-z0-9]+', text.lower())) - {'nvidia', 'geforce'}
+# GPU types no pod image can use: Volta (Tesla V100) has no bf16, AMD no CUDA
+UNSUPPORTED = re.compile(r'tesla|amd', re.IGNORECASE)
+# Blackwell, whose kernels only PyTorch for CUDA 12.8 or later has (RUNPOD_IMAGE_CUDA13)
+BLACKWELL = re.compile(r'blackwell|rtx 50\d0|\bb[23]00\b', re.IGNORECASE)

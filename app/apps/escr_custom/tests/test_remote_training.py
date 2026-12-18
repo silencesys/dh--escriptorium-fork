@@ -60,9 +60,9 @@ class FakeRunPod:
         self.refused = []  # requests turned down for want of a free GPU
         self.free_after = 0  # how many requests to turn down first
 
-    def gpus(self, names):
-        return [{'id': 'NVIDIA RTX A5000', 'name': 'RTX A5000', 'memory': 24},
-                {'id': 'NVIDIA RTX A4000', 'name': 'RTX A4000', 'memory': 16}]
+    def gpus(self, cloud, max_price, min_memory, blackwell=True):
+        return [{'id': 'NVIDIA RTX A5000', 'name': 'RTX A5000', 'memory': 24, 'price': 0.27, 'blackwell': False},
+                {'id': 'NVIDIA RTX A4000', 'name': 'RTX A4000', 'memory': 16, 'price': 0.25, 'blackwell': False}]
 
     def create_pod(self, body, idempotency_key):
         if len(self.refused) < self.free_after:
@@ -257,18 +257,37 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(body['cloud'], 'COMMUNITY')
         self.assertNotIn('minCudaVersion', body['gpu'])
 
-    def test_gpus_in_the_order_asked(self):
+    def test_gpus_within_price_and_memory_cheapest_first(self):
+        def gpu(gpu_id, name, memory, secure_price, community_price, **flags):
+            return {'id': gpu_id, 'name': name, 'memory': memory,
+                    'price': {'secure': secure_price, 'community': community_price}, **flags}
+
+        catalog = [gpu('NVIDIA GeForce RTX 4090', 'RTX 4090', 24, 0.59, 0.34),
+                   gpu('NVIDIA RTX A5000', 'RTX A5000', 24, 0.27, 0.16),
+                   gpu('NVIDIA RTX 2000 Ada Generation', 'RTX 2000 Ada', 16, 0.24, 0.0),
+                   gpu('NVIDIA GeForce RTX 3080', 'RTX 3080', 10, 0.20, 0.17),  # too small
+                   gpu('NVIDIA H100 PCIe', 'H100 PCIe', 80, 2.39, 1.99),  # too dear
+                   gpu('NVIDIA GeForce RTX 5090', 'RTX 5090', 32, 0.89, 0.69),  # Blackwell
+                   gpu('NVIDIA RTX PRO 4500 Blackwell', 'RTX PRO 4500', 32, 0.64, 0.5),
+                   gpu('Tesla V100-PCIE-16GB', 'Tesla V100', 16, 0.3, 0.2),
+                   gpu('NVIDIA L4', 'L4', 24, 0.39, 0.3, community=False)]
         client = RunPod()
-        catalog = [{'id': 'NVIDIA GeForce RTX 4090', 'name': 'RTX 4090', 'memory': 24},
-                   {'id': 'NVIDIA RTX 4000 Ada Generation', 'name': 'RTX 4000 Ada', 'memory': 20},
-                   {'id': 'NVIDIA RTX 4000 SFF Ada Generation', 'name': 'RTX 4000 Ada SFF',
-                    'memory': 20},
-                   {'id': 'NVIDIA RTX 5000 Ada Generation', 'name': 'RTX 5000 Ada', 'memory': 32},
-                   {'id': 'NVIDIA RTX A5000', 'name': 'RTX A5000', 'memory': 24}]
-        with mock.patch.object(RunPod, 'gpu_types', return_value=catalog):
-            ids = [g['id'] for g in client.gpus(['RTX A5000', 'RTX 4000 Ada', 'RTX 4090', 'H100'])]
-        self.assertEqual(ids, ['NVIDIA RTX A5000', 'NVIDIA RTX 4000 Ada Generation',
-                               'NVIDIA RTX 4000 SFF Ada Generation', 'NVIDIA GeForce RTX 4090'])
+        with mock.patch.object(RunPod, 'gpu_types', return_value=catalog) as gpu_types:
+            secure = [g['name'] for g in client.gpus('SECURE', 1, 16, blackwell=False)]
+            community = [(g['name'], g['blackwell']) for g in client.gpus('COMMUNITY', 1, 16)]
+        self.assertEqual(secure, ['RTX 2000 Ada', 'RTX A5000', 'L4', 'RTX 4090'])
+        # the 2000 Ada isn't rented there (no price), nor the L4
+        self.assertEqual(community, [('RTX A5000', False), ('RTX 4090', False),
+                                     ('RTX PRO 4500', True), ('RTX 5090', True)])
+        gpu_types.assert_called_once()
+
+    @override_settings(RUNPOD_IMAGE_CUDA13='ghcr.io/o/r:pod-cu130-sha-1')
+    def test_blackwell_gets_the_cuda13_image(self):
+        job = Job(pk=7, user_id=1)
+        body = pod_body(job, 'job-token', timezone.now(), 'NVIDIA GeForce RTX 5090', blackwell=True)
+        self.assertEqual((body['image'], body['gpu']['minCudaVersion']), ('ghcr.io/o/r:pod-cu130-sha-1', '13.0'))
+        body = pod_body(job, 'job-token', timezone.now(), 'NVIDIA RTX A5000')
+        self.assertEqual((body['image'], body['gpu']['minCudaVersion']), ('ghcr.io/o/r:sha-1', '12.6'))
 
     def test_the_pods_job_id_reaches_the_runner_api(self):
         from django.urls import resolve
@@ -287,6 +306,7 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(pod_image('ghcr.io/o/r:latest', 'docker.io/o/pod'), 'docker.io/o/pod:pod-latest')
         self.assertEqual(pod_image('ghcr.io/o/r@sha256:abc'), '')
         self.assertEqual(pod_image(''), '')
+        self.assertEqual(pod_image('ghcr.io/o/r:main', '', 'pod-cu130-'), 'ghcr.io/o/r:pod-cu130-main')
 
     def test_client_keeps_the_key_to_itself(self):
         client = RunPod()
@@ -653,8 +673,8 @@ class ApiTestCase(CoreFactoryTestCase):
 
     def test_info_offers_runpod(self):
         remote = self.client.get(reverse('custom-training-info')).json()['remote']
-        self.assertEqual((remote['available'], remote['gpu'], remote['active']), (True, 'GPU', 0))
-        self.assertEqual(remote['gpus'][0], 'RTX A5000')
+        self.assertEqual((remote['available'], remote['max_price'], remote['min_memory'], remote['active']),
+                         (True, 1.0, 16, 0))
         self.assertNotIn(KEY, json.dumps(remote))
 
     @override_settings(REMOTE_TRAINING=False)

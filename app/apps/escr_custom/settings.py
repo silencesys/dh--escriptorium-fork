@@ -35,7 +35,7 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', '').lower() in ('true', '1')  # START
 EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', '').lower() in ('true', '1')  # TLS from the start, port 465
 
 # ---- training on a rented GPU (escr_custom/remote) -----------------------
-# A training sent to RunPod gets a pod of its own (one GPU, see RUNPOD_GPUS) that is
+# A training sent to RunPod gets a pod of its own (one GPU, see RUNPOD_MAX_GPU_PRICE) that is
 # terminated when the training ends. See deploy/README.md.
 #
 # Not secret, every service: offers the choice in the training page.
@@ -62,19 +62,23 @@ REMOTE_TRAINING_LOAD_THREADS = int(os.getenv('REMOTE_TRAINING_LOAD_THREADS', 4))
 RUNPOD_API_KEY = os.getenv('RUNPOD_API_KEY', '')
 
 
-def pod_image(server_image, repository=''):
+def pod_image(server_image, repository='', prefix='pod-'):
     """The pod image built with a server image (deploy/pod/Dockerfile): the same
     repository (or the one given, e.g. its copy on Docker Hub), its tag
-    prefixed with pod-."""
+    prefixed with prefix."""
     server_repository, colon, tag = (server_image or '').rpartition(':')
     if not colon or '/' in tag or '@' in server_image:
         return ''  # no tag (or a digest): RUNPOD_IMAGE must be given
-    return f'{repository or server_repository}:pod-{tag}'
+    return f'{repository or server_repository}:{prefix}{tag}'
 
 
 # the pod's image: by default the one built with this deployment's (ESCR_IMAGE)
 RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '') or pod_image(os.getenv('ESCR_IMAGE', ''),
                                                           os.getenv('RUNPOD_IMAGE_REPOSITORY', ''))
+# the pod's image for Blackwell GPUs (RTX 50xx, RTX PRO...), whose kernels only
+# PyTorch for CUDA 13 has: on hosts with CUDA 13 or later. Empty: never rented.
+RUNPOD_IMAGE_CUDA13 = os.getenv('RUNPOD_IMAGE_CUDA13', '') or pod_image(
+    os.getenv('ESCR_IMAGE', ''), os.getenv('RUNPOD_IMAGE_REPOSITORY', ''), 'pod-cu130-')
 # RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
 RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
 # where the pod may run, tried in this order: SECURE (RunPod's own data
@@ -84,11 +88,11 @@ RUNPOD_CLOUD = os.getenv('RUNPOD_CLOUD', 'SECURE')
 # CUDA 12.6 (deploy/pod/Dockerfile), "" accepts any host
 RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.6')
 RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
-# the GPUs a training may get, in order of preference: the first one RunPod
-# has free. Names as RunPod's catalog has them, without "NVIDIA"/"GeForce".
-RUNPOD_GPUS = [name.strip() for name in os.getenv(
-    'RUNPOD_GPUS', 'RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090'
-).split(',') if name.strip()]
+# the GPUs a training may get: every type RunPod rents for at most this many USD
+# an hour in the cloud tried, with at least RUNPOD_MIN_GPU_MEMORY GB; the
+# cheapest one free
+RUNPOD_MAX_GPU_PRICE = float(os.getenv('RUNPOD_MAX_GPU_PRICE', 1))
+RUNPOD_MIN_GPU_MEMORY = int(os.getenv('RUNPOD_MIN_GPU_MEMORY', 16))
 # names our pods start with; the reaper terminates pods so named that no
 # training of this server owns. Give each deployment sharing an account its own.
 RUNPOD_POD_PREFIX = os.getenv('RUNPOD_POD_PREFIX', 'escr-train')

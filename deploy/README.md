@@ -124,8 +124,9 @@ layer at first, which is much cheaper than training from scratch.
 ## Training on RunPod
 
 The training page can send a training to a rented GPU instead of this
-server: one GPU on RunPod (the first of `RUNPOD_GPUS` that RunPod has free:
-RTX A5000, A4500, 4000 Ada, A4000, 2000 Ada or 4090), started for that
+server: one GPU on RunPod (the cheapest RunPod has free with at least
+`RUNPOD_MIN_GPU_MEMORY` GB, for at most `RUNPOD_MAX_GPU_PRICE` an hour,
+read from RunPod's catalog at each training), started for that
 training alone and terminated as soon as it ends. Everything else stays here: the ground truth
 is read and the dataset compiled on this server, the model's versions and
 progress appear as usual, and the finished model lands in the models list.
@@ -139,7 +140,9 @@ How it works (`app/apps/escr_custom/remote/`):
    (`deploy/pod/Dockerfile`, pushed by CI as `:pod-<tag>` next to each tag
    of the server image): the server's very kraken, dfine-kraken, lightning
    and numpy, and its PyTorch version built for CUDA 12.6, which far more
-   RunPod hosts run than the server image's CUDA 13. It has nothing of the
+   RunPod hosts run than the server image's CUDA 13. Blackwell GPUs (RTX
+   50xx, RTX PRO), which only a CUDA 13 build can use, get its twin built for
+   CUDA 13 instead, `:pod-cu130-<tag>`, on hosts with CUDA 13 or later. It has nothing of the
    server's own (Django, Spark, Java), so it is smaller and starts sooner.
    The worker derives it from `ESCR_IMAGE` (`…:sha-1234567` →
    `…:pod-sha-1234567`); a pod whose packages differ from the server's stops
@@ -213,7 +216,8 @@ Use a RunPod key restricted to what is needed, if your plan allows it.
 4. `.env`: the image (`ESCR_IMAGE=ghcr.io/<owner>/<repo>:<tag>`; a
    `sha-xxxxxxx` tag pins a build), from which the pods' `:pod-<tag>` follows;
    if your compose files name the image themselves instead, set
-   `RUNPOD_IMAGE=ghcr.io/<owner>/<repo>:pod-<tag>` in `runpod.env`. To have
+   `RUNPOD_IMAGE=ghcr.io/<owner>/<repo>:pod-<tag>` and
+   `RUNPOD_IMAGE_CUDA13=ghcr.io/<owner>/<repo>:pod-cu130-<tag>` in `runpod.env`. To have
    the pods pull the public copy on Docker Hub (see below), also set
    `RUNPOD_IMAGE_REPOSITORY=docker.io/<user>/<repo>` there. Then switch the
    services on:
@@ -246,9 +250,11 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `REMOTE_TRAINING_SILENCE_MINUTES` | 15 | silence from a pod before its training fails |
 | `REMOTE_TRAINING_PRECISION` | (server's) | Lightning's precision on the pod. Leave it empty for VGSL recognition: with `bf16-mixed` its LSTM layers ran 6× slower (398 s an epoch against 68 s, RTX 4000 Ada) |
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
-| `RUNPOD_GPUS` | `RTX A5000, RTX A4500, RTX 4000 Ada, RTX A4000, RTX 2000 Ada, RTX 4090` | the GPUs a training may get, in order of preference. The A4000 and 2000 Ada have 16 GB: large batches may not fit |
+| `RUNPOD_MAX_GPU_PRICE` | 1 | the most a training's GPU may cost, in USD an hour at RunPod's list price in the cloud tried; the cheapest free GPU is rented. Tesla V100 (no bf16) and AMD GPUs are never rented; Blackwell ones (RTX 50xx, RTX PRO) only with `RUNPOD_IMAGE_CUDA13` |
+| `RUNPOD_MIN_GPU_MEMORY` | 16 | the least memory of a training's GPU, in GB: with 16 GB large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
 | `RUNPOD_IMAGE` | `ESCR_IMAGE`'s `:pod-<tag>` | the pods' image; must be built with the server's (`deploy/pod`) |
+| `RUNPOD_IMAGE_CUDA13` | `ESCR_IMAGE`'s `:pod-cu130-<tag>` | the pods' image on Blackwell GPUs (`deploy/pod` with `CUDA=cu130`), on hosts with CUDA 13 or later; must be built with the server's |
 | `RUNPOD_IMAGE_REPOSITORY` | `ESCR_IMAGE`'s repository | where the pods' `:pod-<tag>` is pulled from, e.g. its Docker Hub copy |
 | `RUNPOD_MIN_CUDA` | `12.6` | lowest host CUDA: the pod image's PyTorch is built for 12.6; empty accepts any host |
 | `RUNPOD_DISK_GB` | 40 | the pod's disk |

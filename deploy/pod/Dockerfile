@@ -9,13 +9,15 @@
 # that a pod pulls quickly.
 #
 # Built by .github/workflows/image.yml from the image it has just built, and
-# pushed next to it as :pod-<tag>. By hand:
+# pushed next to it as :pod-<tag>, and again with CUDA=cu130 as
+# :pod-cu130-<tag> for Blackwell GPUs (RUNPOD_IMAGE_CUDA13). By hand:
 #
 #   docker buildx build --builder default -f deploy/pod/Dockerfile \
 #     --build-arg SERVER_IMAGE=ghcr.io/<owner>/<repo>:<tag> -t <repo>:pod-<tag> .
 #
 # Changing CUDA here? Change RUNPOD_MIN_CUDA's default in
-# app/apps/escr_custom/settings.py to match.
+# app/apps/escr_custom/settings.py to match (and CUDA13 in remote/session.py
+# for the cu130 build).
 
 ARG SERVER_IMAGE=escriptorium:ci
 ARG PYTHON_IMAGE=python:3.12-slim

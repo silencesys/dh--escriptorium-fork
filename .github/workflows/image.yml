@@ -96,30 +96,35 @@ jobs:
             -e REDIS_HOST=localhost -e SECRET_KEY=ci \
             --entrypoint python escriptorium:ci manage.py test escr_custom --noinput -v 2
 
-      # the GPU pod's image (deploy/pod): this build's kraken and friends, a
-      # PyTorch most RunPod hosts can run. Built with the docker driver, which
-      # sees the image just loaded.
-      - name: Build the pod image
+      # the GPU pod's images (deploy/pod): this build's kraken and friends, and
+      # a PyTorch for CUDA 12.6, which most RunPod hosts can run, or for CUDA 13,
+      # for Blackwell GPUs (RUNPOD_IMAGE_CUDA13). Built with the docker driver,
+      # which sees the image just loaded.
+      - name: Build the pod images
         run: |
           docker buildx build --builder default --load -f deploy/pod/Dockerfile \
             --build-arg SERVER_IMAGE=escriptorium:ci -t escriptorium-pod:ci .
-          docker image ls escriptorium-pod:ci
+          docker buildx build --builder default --load -f deploy/pod/Dockerfile \
+            --build-arg SERVER_IMAGE=escriptorium:ci --build-arg CUDA=cu130 -t escriptorium-pod-cu130:ci .
+          docker image ls 'escriptorium-pod*'
 
       # what the pod runs imports, and the packages its pickles need are the server's
-      - name: Check the pod image
+      - name: Check the pod images
         run: |
-          docker run --rm escriptorium-pod:ci python -c "
+          server=$(docker run --rm --entrypoint python escriptorium:ci -c \
+            "import sys; sys.path.insert(0, 'apps/escr_custom/remote'); import bundle; print(bundle.versions_json().decode())")
+          for image in escriptorium-pod:ci=12. escriptorium-pod-cu130:ci=13.; do
+            docker run --rm "${image%=*}" python -c "
           import torch, torchvision, lightning, requests
           import kraken.train, kraken.configs, kraken.containers, kraken.lib.arrow_dataset
           import dfine.model, dfine.configs
           import runner, bundle
-          assert torch.version.cuda.startswith('12.'), torch.version.cuda
+          assert torch.version.cuda.startswith('${image#*=}'), torch.version.cuda
           print('torch', torch.__version__, 'cuda', torch.version.cuda)
           "
-          server=$(docker run --rm --entrypoint python escriptorium:ci -c \
-            "import sys; sys.path.insert(0, 'apps/escr_custom/remote'); import bundle; print(bundle.versions_json().decode())")
-          docker run --rm escriptorium-pod:ci python -c \
-            "import sys, bundle; m = bundle.version_mismatch(sys.argv[1]); print(m or 'same as the server'); sys.exit(bool(m))" "$server"
+            docker run --rm "${image%=*}" python -c \
+              "import sys, bundle; m = bundle.version_mismatch(sys.argv[1]); print(m or 'same as the server'); sys.exit(bool(m))" "$server"
+          done
 
       - name: Check the deploy compose files
         run: |
@@ -150,15 +155,17 @@ jobs:
           cache-from: type=gha
 
       # next to each tag of the server's image, :pod-<tag>
-      - name: Push the pod image
+      - name: Push the pod images
         if: github.event_name != 'pull_request'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           for tag in $TAGS; do
-            pod="${tag%:*}:pod-${tag##*:}"
-            docker tag escriptorium-pod:ci "$pod"
-            docker push "$pod"
+            for image in escriptorium-pod:ci=pod- escriptorium-pod-cu130:ci=pod-cu130-; do
+              pod="${tag%:*}:${image#*=}${tag##*:}"
+              docker tag "${image%=*}" "$pod"
+              docker push "$pod"
+            done
           done
 
       # its public copy on Docker Hub, which RunPod pulls faster, when the
@@ -170,16 +177,18 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Push the pod image to Docker Hub
+      - name: Push the pod images to Docker Hub
         if: github.event_name != 'pull_request' && vars.DOCKERHUB_POD_IMAGE != ''
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
           REPOSITORY: docker.io/${{ vars.DOCKERHUB_POD_IMAGE }}
         run: |
           for tag in $TAGS; do
-            pod="$REPOSITORY:pod-${tag##*:}"
-            docker tag escriptorium-pod:ci "$pod"
-            docker push "$pod"
+            for image in escriptorium-pod:ci=pod- escriptorium-pod-cu130:ci=pod-cu130-; do
+              pod="$REPOSITORY:${image#*=}${tag##*:}"
+              docker tag "${image%=*}" "$pod"
+              docker push "$pod"
+            done
           done
 
       # what a server needs besides the image, ready to download

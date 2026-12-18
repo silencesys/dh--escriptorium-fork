@@ -5,7 +5,7 @@ jest.mock("../../../src/api/customTraining", () => ({
     trainCollectionWithOptions: jest.fn(),
 }));
 
-const remote = { gpu: "A5000", gpus: ["A5000"], max_hours: 4, active: 0, per_user: 1 };
+const remote = { max_price: 1, min_memory: 16, max_hours: 4, active: 0, per_user: 1 };
 
 const mounted = async (info) => {
     const { retrieveTrainingInfo } = require("../../../src/api/customTraining");
@@ -27,6 +27,8 @@ describe("TrainForm target", () => {
         const options = TrainForm.computed.targetOptions.call(vm);
         expect(options.map((o) => [o.value, o.selected]))
             .toEqual([["runpod", true], ["server", false]]);
+        expect(TrainForm.computed.targetHint.call(vm))
+            .toContain("GPU (the cheapest free with 16 GB or more, up to $1 an hour)");
     });
 
     it("stays on this server when the user's RunPod trainings are all taken", async () => {

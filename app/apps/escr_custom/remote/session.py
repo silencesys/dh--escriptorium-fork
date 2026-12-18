@@ -10,8 +10,8 @@ built them. `Session.fit` then
 
 1. packs what the training needs (its settings and files, bundle.py) into a
    bundle for the pod;
-2. starts the pod, at the first fit: one GPU (the first of RUNPOD_GPUS that
-   RunPod has free) running this deployment's
+2. starts the pod, at the first fit: one GPU (the cheapest RunPod has free
+   within RUNPOD_MAX_GPU_PRICE and RUNPOD_MIN_GPU_MEMORY) running this deployment's
    own image with runner.py, terminated by RunPod as soon as runner.py exits,
    and stopped by RunPod at the deadline whatever happens here;
 3. waits, passing each epoch the pod reports (with its checkpoint, uploaded
@@ -45,6 +45,8 @@ logger = logging.getLogger(__name__)
 
 # runner.py's place in the image
 RUNNER = '/usr/src/app/apps/escr_custom/remote/runner.py'
+# the lowest host CUDA of RUNPOD_IMAGE_CUDA13 (deploy/pod, CUDA=cu130)
+CUDA13 = '13.0'
 POLL_SECONDS = 3
 POD_CHECK_SECONDS = 60
 # how often to ask RunPod again while none of our GPUs is free
@@ -163,14 +165,20 @@ def min_cuda():
     return settings.RUNPOD_MIN_CUDA.strip()
 
 
-def pod_body(job, token, deadline, gpu_id, cloud=None):
+def names(gpus):
+    """The GPU types of {cloud: gpus}, each named once."""
+    return ', '.join(dict.fromkeys(gpu['name'] for found in gpus.values() for gpu in found))
+
+
+def pod_body(job, token, deadline, gpu_id, cloud=None, blackwell=False):
     gpu = {'id': gpu_id, 'count': 1}
-    cuda = min_cuda()
+    # a Blackwell GPU gets the CUDA 13 image, on a host that runs it
+    cuda = CUDA13 if blackwell else min_cuda()
     if cuda:
         gpu['minCudaVersion'] = cuda
     body = {
         'name': f'{settings.RUNPOD_POD_PREFIX}-{job.pk}-{job.uid.hex[:8]}',
-        'image': settings.RUNPOD_IMAGE,
+        'image': settings.RUNPOD_IMAGE_CUDA13 if blackwell else settings.RUNPOD_IMAGE,
         'cloud': cloud or clouds()[0],
         'gpu': gpu,
         'disk': settings.RUNPOD_DISK_GB,
@@ -324,25 +332,29 @@ class Session:
                 'kind': self.kind, 'max_epochs': trainer.kwargs.get('max_epochs')}
 
     def _start_pod(self, job):
-        """Asks RunPod for a pod on the first of our GPUs it has free, in the
+        """Asks RunPod for a pod on the cheapest of our GPUs it has free, in the
         first cloud that has one; while none is free, asks again."""
         token = job.new_token()
         client = self.client()
-        gpus = client.gpus(settings.RUNPOD_GPUS)
-        if not gpus:
+        gpus = {cloud: client.gpus(cloud, settings.RUNPOD_MAX_GPU_PRICE, settings.RUNPOD_MIN_GPU_MEMORY,
+                                   blackwell=bool(settings.RUNPOD_IMAGE_CUDA13))
+                for cloud in clouds()}
+        if not any(gpus.values()):
             raise RemoteTrainingError(
-                f'RunPod lists none of the GPUs in RUNPOD_GPUS ({", ".join(settings.RUNPOD_GPUS)}).')
+                f'RunPod rents no GPU with {settings.RUNPOD_MIN_GPU_MEMORY} GB or more for '
+                f'${settings.RUNPOD_MAX_GPU_PRICE:g} an hour or less (RUNPOD_MAX_GPU_PRICE, '
+                'RUNPOD_MIN_GPU_MEMORY).')
         # the token works from now on, so the pod is never refused
         Job.objects.filter(pk=job.pk).update(
             token_hash=job.token_hash, pod_requested_at=timezone.now(), status=Job.STARTING)
         attempt = 0
         while True:
             for cloud in clouds():
-                for gpu in gpus:
+                for gpu in gpus[cloud]:
                     attempt += 1
                     now = timezone.now()
                     deadline = now + timedelta(hours=settings.REMOTE_TRAINING_MAX_HOURS)
-                    body = pod_body(job, token, deadline, gpu['id'], cloud)
+                    body = pod_body(job, token, deadline, gpu['id'], cloud, gpu['blackwell'])
                     Job.objects.filter(pk=job.pk).update(deadline=deadline, worker_seen_at=now)
                     try:
                         # one key per attempt: the client's own retries of it never
@@ -367,7 +379,7 @@ class Session:
             if waited > timedelta(minutes=settings.REMOTE_TRAINING_START_MINUTES):
                 where = ' or '.join(c.lower() for c in clouds())
                 raise RemoteTrainingError(
-                    f'No GPU was free on RunPod ({", ".join(g["name"] for g in gpus)}; {where} '
+                    f'No GPU was free on RunPod ({names(gpus)}; {where} '
                     f'cloud) for {settings.REMOTE_TRAINING_START_MINUTES:g} minutes. Try again later.')
             Job.objects.filter(pk=job.pk).update(
                 message='Waiting for a GPU to be free on RunPod.', worker_seen_at=timezone.now())

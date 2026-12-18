@@ -11,9 +11,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         missing = missing_settings()
-        for name in ('REMOTE_TRAINING_SERVER_URL', 'RUNPOD_IMAGE', 'RUNPOD_REGISTRY_ID',
-                     'RUNPOD_GPUS', 'RUNPOD_CLOUD', 'RUNPOD_MIN_CUDA', 'RUNPOD_DISK_GB',
-                     'RUNPOD_POD_PREFIX', 'REMOTE_TRAINING_MAX_HOURS', 'REMOTE_TRAINING_PER_USER'):
+        for name in ('REMOTE_TRAINING_SERVER_URL', 'RUNPOD_IMAGE', 'RUNPOD_IMAGE_CUDA13',
+                     'RUNPOD_REGISTRY_ID', 'RUNPOD_MAX_GPU_PRICE', 'RUNPOD_MIN_GPU_MEMORY',
+                     'RUNPOD_CLOUD', 'RUNPOD_MIN_CUDA', 'RUNPOD_DISK_GB', 'RUNPOD_POD_PREFIX',
+                     'REMOTE_TRAINING_MAX_HOURS', 'REMOTE_TRAINING_PER_USER'):
             self.stdout.write(f'{name} = {getattr(settings, name, "") or "(not set)"}')
         self.stdout.write(f'RUNPOD_API_KEY = {"(set)" if settings.RUNPOD_API_KEY else "(not set)"}')
         self.stdout.write(f'Host CUDA asked for: {min_cuda() or "any"}')
@@ -30,17 +31,20 @@ class Command(BaseCommand):
             raise CommandError(f'Missing: {", ".join(missing)}')
         try:
             client = RunPod()
-            gpus = client.gpus(settings.RUNPOD_GPUS)
+            gpus = {cloud: client.gpus(cloud, settings.RUNPOD_MAX_GPU_PRICE, settings.RUNPOD_MIN_GPU_MEMORY,
+                                       blackwell=bool(settings.RUNPOD_IMAGE_CUDA13))
+                    for cloud in ('SECURE', 'COMMUNITY')}
             pods = client.list_pods()
         except RunPodError as e:
             raise CommandError(f'RunPod: {e}')
-        if not gpus:
-            raise CommandError(f'RunPod lists none of RUNPOD_GPUS ({", ".join(settings.RUNPOD_GPUS)}).')
-        ids = [gpu['id'] for gpu in gpus]
-        self.stdout.write('GPUs, in the order tried: ' + ', '.join(
-            f"{gpu['name']} ({gpu['memory']} GB)" for gpu in gpus))
+        if not any(gpus[cloud] for cloud in clouds()):
+            raise CommandError('RunPod rents no GPU within RUNPOD_MAX_GPU_PRICE and RUNPOD_MIN_GPU_MEMORY '
+                               'in RUNPOD_CLOUD.')
         for cloud in ('SECURE', 'COMMUNITY'):
             used = 'tried' if cloud in clouds() else 'not in RUNPOD_CLOUD'
+            self.stdout.write(f'{cloud} cloud ({used}), GPUs in the order tried: ' + (', '.join(
+                f"{gpu['name']} ({gpu['memory']} GB, ${gpu['price']:g}/h"
+                f"{', CUDA 13 image' if gpu['blackwell'] else ''})" for gpu in gpus[cloud]) or 'none'))
             try:
                 stock = {g.get('id'): g for g in client.availability(cloud, min_cuda())}
             except RunPodError as e:
@@ -48,7 +52,7 @@ class Command(BaseCommand):
                 continue
             self.stdout.write(f'{cloud} cloud ({used}), free now with host CUDA '
                               f'{min_cuda() or "any"}+:')
-            for gpu_id in ids:
+            for gpu_id in [gpu['id'] for gpu in gpus[cloud]]:
                 gpu = stock.get(gpu_id) or {}
                 cuda = [c.get('version') for c in gpu.get('cudaVersions') or [] if c.get('available')]
                 self.stdout.write(f'  {gpu_id}: {gpu.get("availability", "NONE")}, '

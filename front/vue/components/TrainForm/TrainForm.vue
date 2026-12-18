@@ -258,7 +258,7 @@ export default {
         targetOptions() {
             return [
                 {
-                    label: `RunPod · ${this.remote.gpu}`,
+                    label: "RunPod · GPU",
                     value: "runpod",
                     selected: this.target === "runpod",
                 },
@@ -273,10 +273,9 @@ export default {
             if (this.target !== "runpod") {
                 return "Trains on this server, in turn with other trainings.";
             }
-            const { gpu, gpus, max_hours: hours } = this.remote;
-            const rented = gpus && gpus.length > 1
-                ? `GPU (the first free of ${gpus.join(", ")})`
-                : gpu;
+            const { max_price: price, min_memory: memory, max_hours: hours } = this.remote;
+            const rented = `GPU (the cheapest free with ${memory} GB or more, ` +
+                `up to $${price} an hour)`;
             const start = this.remoteBusy
                 ? "It waits until your training on RunPod ends, then a rented " +
                     `${rented} starts for it, in turn with other people's trainings`
