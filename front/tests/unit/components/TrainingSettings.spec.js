@@ -42,3 +42,13 @@ describe("TrainingSettings validation", () => {
         expect(await custom("segmenter", fields)).toEqual({ validation_pages: 10 });
     });
 });
+
+describe("TrainingSettings gradient clipping", () => {
+    it("sends a chosen value, 0 included, and nothing when left empty", async () => {
+        expect(await custom("recognizer", { gradient_clip_val: "0.5" }))
+            .toEqual({ gradient_clip_val: 0.5 });
+        expect(await custom("segmenter", { gradient_clip_val: "0" }))
+            .toEqual({ gradient_clip_val: 0 });
+        expect(await custom("recognizer", { gradient_clip_val: "" })).toEqual({});
+    });
+});

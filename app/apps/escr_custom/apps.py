@@ -11,5 +11,7 @@ class EscrCustomConfig(AppConfig):
     verbose_name = 'eScriptorium customisations'
 
     def ready(self):
+        from . import page_import
         from .training import hooks
         hooks.install()
+        page_import.install()

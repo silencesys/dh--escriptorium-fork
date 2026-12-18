@@ -1,7 +1,10 @@
 # Our backend additions (app/apps/escr_custom) are switched on by its settings
 # module, for every service that runs Django; the workers also see app/apps
 # live, like web does, so they run the same code (restart them after changes).
+# The image gets a name of its own: under upstream's, `docker compose pull`
+# would swap our build for upstream's published image.
 x-custom: &custom
+  image: dh-escriptorium:local
   environment:
     - DJANGO_SETTINGS_MODULE=apps.escr_custom.settings
   volumes:
@@ -9,6 +12,7 @@ x-custom: &custom
 
 services:
   web:
+    image: dh-escriptorium:local
     environment:
       - DJANGO_SETTINGS_MODULE=apps.escr_custom.settings
       - DEBUG=True                          # stats file re-read on every request

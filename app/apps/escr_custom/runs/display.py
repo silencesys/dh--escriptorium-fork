@@ -328,6 +328,8 @@ LABELS = {
     'min_delta': _('Min. improvement'), 'warmup': _('Warmup steps'),
     'normalization': _('Unicode normalization'), 'normalize_whitespace': _('Normalize whitespace'),
     'line_height': _('Line height'), 'pad': _('Padding'), 'validation': _('Validated on'),
+    'gradient_clip_val': _('Gradient clipping'), 'accumulate_grad_batches': _('Batches per update'),
+    'rop_patience': _('LR reduced after (epochs)'), 'rop_factor': _('LR reduced by'),
 }
 
 

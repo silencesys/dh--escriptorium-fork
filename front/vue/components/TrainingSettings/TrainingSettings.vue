@@ -136,6 +136,21 @@
                         >
                     </label>
                     <label
+                        class="escr-setting"
+                        title="Caps how far one step can move the model; 0 turns it off"
+                    >
+                        <span>Gradient clipping</span>
+                        <input
+                            v-model="fields.gradient_clip_val"
+                            type="number"
+                            min="0"
+                            step="any"
+                            :placeholder="placeholder('gradient_clip_val')"
+                            :class="{ invalid: invalid.includes('gradient_clip_val') }"
+                            :disabled="disabled"
+                        >
+                    </label>
+                    <label
                         v-if="fields.lratePreset === 'custom'"
                         class="escr-setting escr-setting--wide"
                     >
@@ -364,7 +379,8 @@ const FASTER = {
 // common learning rates, from fast to careful (fine-tuning)
 const LEARNING_RATES = ["1e-2", "5e-3", "1e-3", "5e-4", "3e-4", "2e-4", "1e-4", "5e-5", "1e-5"];
 const NUMBER_FIELDS = [
-    "epochs", "min_epochs", "lag", "lrate", "warmup", "freeze_backbone", "batch_size",
+    "epochs", "min_epochs", "lag", "lrate", "warmup", "gradient_clip_val", "freeze_backbone",
+    "batch_size",
     "rop_patience", "rop_factor", "step_size", "gamma", "cos_t_max", "cos_min_lr",
     "validation_pages",
 ];
@@ -426,6 +442,7 @@ export default {
                 lrate: "",
                 lratePreset: "",
                 warmup: "",
+                gradient_clip_val: "",
                 schedule: "",
                 rop_patience: "",
                 rop_factor: "",
@@ -512,7 +529,7 @@ export default {
             const f = this.fields;
             const options = {};
             const usable = new Set([
-                "epochs", "min_epochs", "warmup",
+                "epochs", "min_epochs", "warmup", "gradient_clip_val",
                 ...this.scheduleParams.map((p) => p.key),
             ]);
             if (f.stopEarly) usable.add("lag");
