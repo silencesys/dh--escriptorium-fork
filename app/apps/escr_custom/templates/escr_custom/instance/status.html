@@ -193,7 +193,7 @@ UI keeps instance_status.html. Styles: front/custom/instance.css.
         {% with section=sections.celery %}
         <section class="escr-tile escr-instance-wide" aria-labelledby="escr-status-celery">
             <div class="escr-tile-head">
-                <h2 class="escr-tile-title" id="escr-status-celery"><span class="escr-tile-icon">{% icon "server" %}</span>{% trans "Queues and workers" %}</h2>
+                <h2 class="escr-tile-title" id="escr-status-celery"><span class="escr-tile-icon">{% icon "server" %}</span>{% trans "Task queues and workers" %}</h2>
                 {% status_level section.status %}
             </div>
             {% if section.error %}
