@@ -12,10 +12,23 @@ const flag = (name) => mountPoint?.getAttribute(`:${name}`) === "true";
 const cookie = (name) => document.cookie.split("; ")
     .find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || "";
 
+// the languages one may switch to: [{ code, name }]
+const languages = () => {
+    try {
+        return JSON.parse(mountPoint?.getAttribute(":languages") || "[]");
+    } catch {
+        return [];
+    }
+};
+
 export default {
     isAuthenticated: flag("is-authenticated"),
     // said by the base template: not merely the absence of the flag
     signedOut: mountPoint?.getAttribute(":is-authenticated") === "false",
     searchDisabled: flag("search-disabled"),
     csrfToken: mountPoint?.getAttribute("csrf-token") || cookie("csrftoken"),
+    setLanguageUrl: mountPoint?.getAttribute("set-language-url") || "",
+    languages: languages(),
+    currentLanguage: mountPoint?.getAttribute("current-language") || "en",
+    languageLabel: mountPoint?.getAttribute("language-label") || "Switch language",
 };

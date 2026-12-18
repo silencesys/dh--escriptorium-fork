@@ -18,6 +18,8 @@
    mergeBtn=null,
 
  */
+import { renameTypes } from "./editor/util/typeNames";
+
 var lastId = 0;
 // new UI grab margins, in screen pixels whatever the zoom: around any item
 // (baselines, borders, masks) and around its points (corners, baseline points)
@@ -3351,6 +3353,19 @@ export class Segmenter {
                 this.lineTypesSelect.blur();
             }.bind(this),
         );
+    }
+
+    renameTypes(regionNames, lineNames) {
+        renameTypes(this.regions, regionNames);
+        renameTypes(this.lines, lineNames);
+        this.regions.forEach((region) => region.refresh());
+        this.lines.forEach((line) => line.refresh());
+
+        // new regions and lines get these types
+        if (regionNames.has(this.lastSelectedRegionType))
+            this.lastSelectedRegionType = null;
+        if (lineNames.has(this.lastSelectedLineType))
+            this.lastSelectedLineType = null;
     }
 
     setSelectionType(value) {

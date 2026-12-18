@@ -192,6 +192,16 @@
             <slot name="crumbs">
                 <EscrBreadcrumbs :items="crumbs" />
             </slot>
+            <LanguageSwitcher
+                v-if="setLanguageUrl && languages.length > 1"
+                class="escr-language-switcher"
+                placement="bottom-end"
+                :set-language-url="setLanguageUrl"
+                :languages="languages"
+                :current-language="currentLanguage"
+                :label="languageLabel"
+                :csrf-token="csrfToken"
+            />
             <EscrThemeSwitch />
             <VMenu
                 v-if="isAuthenticated"
@@ -295,6 +305,7 @@ import {
     TrainingIcon,
 } from "../Icons/Lucide/icons";
 import lucideIcon from "../Icons/Lucide/lucideIcon";
+import LanguageSwitcher from "../LanguageSwitcher/LanguageSwitcher.vue";
 import EscrThemeSwitch from "../ThemeSwitch/ThemeSwitch.vue";
 import "../Breadcrumbs/Breadcrumbs.css";
 import "../VerticalMenu/VerticalMenu.css";
@@ -318,6 +329,7 @@ export default {
         EscrBreadcrumbs,
         EscrLogo,
         EscrThemeSwitch,
+        LanguageSwitcher,
         ModelsIcon,
         PanelLeftCloseIcon,
         PanelLeftOpenIcon,
@@ -341,12 +353,30 @@ export default {
             default: () => baseSettings.searchDisabled,
         },
         /**
-         * For the logout form. Vue pages that draw the navigation themselves
-         * (EscrPage, the editor) don't pass it: the base template's then.
+         * For the logout and language forms. Vue pages that draw the
+         * navigation themselves (EscrPage, the editor) don't pass it: the base
+         * template's then.
          */
         csrfToken: {
             type: String,
             default: () => baseSettings.csrfToken,
+        },
+        setLanguageUrl: {
+            type: String,
+            default: () => baseSettings.setLanguageUrl,
+        },
+        /** Objects with the `code` and the local `name` of a language. */
+        languages: {
+            type: Array,
+            default: () => baseSettings.languages,
+        },
+        currentLanguage: {
+            type: String,
+            default: () => baseSettings.currentLanguage,
+        },
+        languageLabel: {
+            type: String,
+            default: () => baseSettings.languageLabel,
         },
     },
     data() {

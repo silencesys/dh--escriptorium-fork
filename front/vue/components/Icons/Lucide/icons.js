@@ -23,6 +23,7 @@ import {
     GraduationCap,
     Images,
     Info,
+    Languages,
     LayoutGrid,
     List,
     ListChecks,
@@ -45,6 +46,7 @@ export const CheckCircleIcon = lucideIcon(CircleCheck, "escr-check-circle-icon")
 export const CheckIcon = lucideIcon(Check, "escr-check-icon");
 export const ChevronDownIcon = lucideIcon(ChevronDown, "escr-chevron-down-icon");
 export const IIIFIcon = lucideIcon(Globe, "escr-iiif-icon");
+export const LanguageIcon = lucideIcon(Languages, "escr-language-icon");
 export const ImagesIcon = lucideIcon(Images, "escr-images-icon");
 export const InfoFilledIcon = lucideIcon(Info, "escr-info-icon");
 export const InfoOutlineIcon = lucideIcon(Info, "escr-info-outline-icon");

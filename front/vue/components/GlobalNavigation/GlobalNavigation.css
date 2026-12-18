@@ -200,6 +200,41 @@
 .escr-global-nav .escr-topbar .escr-theme-switch {
     margin-left: auto;
 }
+/* the language menu, when there is one, comes first there */
+.escr-global-nav .escr-topbar .escr-language-switcher {
+    margin-left: auto;
+}
+.escr-global-nav .escr-topbar .escr-language-switcher + .escr-theme-switch {
+    margin-left: 0;
+}
+/* a pill on the theme switch's scale: icon and language code (the rail's
+   row styles, collapsed or not, don't apply up here) */
+.escr-global-nav .escr-topbar .escr-language-switcher-btn,
+.escr-nav-collapsed .escr-global-nav .escr-topbar .escr-language-switcher-btn {
+    gap: 6px;
+    width: auto;
+    height: 32px;
+    padding: 0 12px 0 10px;
+    border-radius: 16px;
+    background-color: var(--nav-hover, var(--background2));
+    color: var(--text2);
+    font-size: 12px;
+    font-weight: 600;
+}
+.escr-global-nav .escr-topbar .escr-language-switcher-btn:hover,
+.escr-global-nav .escr-topbar .v-popper--shown > .escr-language-switcher-btn {
+    color: var(--text1);
+}
+.escr-global-nav .escr-topbar .escr-language-switcher-btn svg {
+    width: 16px;
+    height: 16px;
+}
+.escr-nav-collapsed .escr-global-nav .escr-topbar .escr-language-switcher-btn > span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+}
 /* page area starts right of the nav and below the top bar */
 body.escr-body > main {
     flex: 1 1 auto;
