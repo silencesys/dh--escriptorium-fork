@@ -26,6 +26,7 @@
                 :href="part.href"
                 :disabled="loading && loading.images"
                 aria-label="edit image"
+                @click="onImageClick"
             >
                 <img :src="part.thumbnail">
             </a>
@@ -426,6 +427,14 @@ export default {
     },
     methods: {
         ...mapActions("alerts", ["addError"]),
+        /**
+         * Shift-click selects (a range, like the checkbox) instead of opening the image.
+         */
+        onImageClick(e) {
+            if (e.shiftKey) {
+                this.onToggleSelected(e, parseInt(this.part.pk), this.part.order + 1);
+            }
+        },
         ...mapActions("tasks", ["openModal"]),
         ...mapActions("images", ["movePart", "moveSelectedParts", "openDeleteModal"]),
         ...mapMutations("images", ["setSelectedParts", "setIsDragging"]),

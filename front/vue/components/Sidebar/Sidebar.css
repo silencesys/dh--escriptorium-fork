@@ -109,17 +109,103 @@
 :is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-share-list + .escr-button {
     margin-top: 0;
 }
-/* models: summary rows like sub-items, details as small text below */
+/*
+ * models (ModelsPanel, over its own CSS): each a sub-item row of chevron,
+ * name and download; open, its details as small label / value pairs lined up
+ * under the name
+ */
 :is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details {
     border: none;
 }
-:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action summary {
-    justify-content: space-between;
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details summary {
+    gap: 8px;
+    padding: 0 4px 0 10px;
+    font-size: 14px;
+    font-weight: 500;
+    word-break: normal;
+    list-style: none;
     cursor: pointer;
 }
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details summary::-webkit-details-marker {
+    display: none;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details summary svg {
+    fill: none;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details .escr-model-chevron {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text3);
+    transition: transform 0.15s ease;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details[open] .escr-model-chevron {
+    transform: rotate(90deg);
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details .escr-model-name {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details .escr-model-name::before {
+    content: none;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details .escr-model-download {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    border-radius: 6px;
+    color: var(--text3);
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details .escr-model-download:hover {
+    background-color: var(--nav-hover);
+    color: var(--text1);
+}
 :is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dl {
-    margin: 4px 10px 8px;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 6px 12px;
+    margin: 4px 8px 10px 32px; /* under the name: 10px padding, 14px chevron, 8px gap */
+    padding: 0;
     font-size: 12.5px;
+    line-height: 1.4;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details :is(dt, dd) {
+    display: block;
+    margin: 0;
+    min-width: 0;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dt {
+    font-weight: 400;
+    color: var(--text3);
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dd {
+    color: var(--text2);
+    overflow-wrap: anywhere;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dd .escr-state {
+    gap: 4px;
+    color: inherit;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dd .escr-state svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dd a {
+    font-weight: 500;
+    color: var(--primary);
+    text-decoration: none;
+}
+:is(.escr-global-nav, .escr-nav-flyout) .escr-selected-action .escr-model-details dd a:hover {
+    text-decoration: underline;
 }
 
 /* subtle heading naming what the actions belong to */

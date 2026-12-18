@@ -1,7 +1,9 @@
 """
 Models (/models/) as cards, and a model's own page (/model/<pk>/): its
 figures, the learning curve of its last training, its epoch versions, the
-documents it was used on and the models trained from it.
+documents it was used on, the models trained from it and, for its owner, who
+it is shared with (upstream's rights views, back to the page; its own rights
+page leads there too).
 
 Staff who may change models in the admin can open any model's page and make
 it public or private there, as the admin's checkbox does.
@@ -14,6 +16,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import DetailView, View
 from escr_custom.runs.display import run_display
@@ -21,7 +24,7 @@ from escr_custom.runs.models import TrainingRun
 from escr_custom.tasks.views import NewUITemplateMixin
 
 from core.models import Document, OcrModel, OcrModelDocument
-from core.views import UserModels
+from core.views import ModelRightDelete, ModelRights, UserModels
 from reporting.models import TaskReport
 
 ROLES = {
@@ -128,7 +131,49 @@ class ModelDetail(LoginRequiredMixin, DetailView):
             ).select_related('document__project').order_by('-created_at'),
             'children': readable.filter(parent=model).select_related('script'),
         })
+        if context['card']['can_share']:
+            context.update({
+                'shares': model.ocr_model_rights.select_related('user', 'group')
+                                                .order_by('group__name', 'user__username'),
+                'share_groups': user.groups.exclude(ocr_model_rights__ocr_model=model).order_by('name'),
+                'collaborators': user.get_collaborators().exclude(ocr_model_rights__ocr_model=model)
+                                     .values('username', 'first_name', 'last_name'),
+            })
         return context
+
+
+def sharing_url(model):
+    return reverse('model-detail', args=[model.pk]) + '#sharing'
+
+
+class ModelRightsPage(ModelRights):
+    """Upstream's page of a model's shares: in the new UI, the model's own page."""
+
+    def get(self, request, *args, **kwargs):
+        if not getattr(request.user, 'legacy_mode', False):
+            return redirect(sharing_url(self.ocr_model))
+        return super().get(request, *args, **kwargs)
+
+
+class ModelShare(ModelRights):
+    """Shares a model with a user or a team, from its page."""
+    http_method_names = ['post']
+
+    def get_success_url(self):
+        return sharing_url(self.ocr_model)
+
+    def form_invalid(self, form):
+        for error in dict.fromkeys(e for errors in form.errors.values() for e in errors):
+            messages.error(self.request, error)
+        return redirect(self.get_success_url())
+
+
+class ModelUnshare(ModelRightDelete):
+    """Stops sharing a model with a user or a team, from its page."""
+    http_method_names = ['post']
+
+    def get_success_url(self):
+        return sharing_url(self.ocr_model)
 
 
 class ModelPublic(LoginRequiredMixin, View):

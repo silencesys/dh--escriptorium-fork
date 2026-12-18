@@ -75,10 +75,19 @@ def pod_image(server_image, repository='', prefix='pod-'):
 # the pod's image: by default the one built with this deployment's (ESCR_IMAGE)
 RUNPOD_IMAGE = os.getenv('RUNPOD_IMAGE', '') or pod_image(os.getenv('ESCR_IMAGE', ''),
                                                           os.getenv('RUNPOD_IMAGE_REPOSITORY', ''))
+
+
+def cuda13_image(env):
+    """RUNPOD_IMAGE_CUDA13 as set, even empty (Blackwell GPUs never rented),
+    else the one built with ESCR_IMAGE."""
+    if 'RUNPOD_IMAGE_CUDA13' in env:
+        return env['RUNPOD_IMAGE_CUDA13'].strip()
+    return pod_image(env.get('ESCR_IMAGE', ''), env.get('RUNPOD_IMAGE_REPOSITORY', ''), 'pod-cu130-')
+
+
 # the pod's image for Blackwell GPUs (RTX 50xx, RTX PRO...), whose kernels only
-# PyTorch for CUDA 13 has: on hosts with CUDA 13 or later. Empty: never rented.
-RUNPOD_IMAGE_CUDA13 = os.getenv('RUNPOD_IMAGE_CUDA13', '') or pod_image(
-    os.getenv('ESCR_IMAGE', ''), os.getenv('RUNPOD_IMAGE_REPOSITORY', ''), 'pod-cu130-')
+# PyTorch for CUDA 13 has: on hosts with CUDA 13 or later
+RUNPOD_IMAGE_CUDA13 = cuda13_image(os.environ)
 # RunPod's id of the registry credential that pulls RUNPOD_IMAGE, if private
 RUNPOD_REGISTRY_ID = os.getenv('RUNPOD_REGISTRY_ID', '')
 # where the pod may run, tried in this order: SECURE (RunPod's own data

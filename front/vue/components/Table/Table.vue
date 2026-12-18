@@ -101,7 +101,7 @@
                     :draggable="draggedItem === itemIndex"
                     @dragstart="(e) => handleDragStart(e, item)"
                     @dragend="handleDragEnd"
-                    @click="(e) => handleRowClick(e, item)"
+                    @click="(e) => handleRowClick(e, item, itemIndex)"
                 >
                     <!-- select checkbox -->
                     <td
@@ -622,7 +622,15 @@ export default {
          * Handle row clicks, ignoring clicks on interactive elements like checkboxes,
          * inputs, links, or action buttons.
          */
-        handleRowClick(e, item) {
+        handleRowClick(e, item, itemIndex) {
+            // shift-click selects a range in selectable tables, instead of following the row link
+            if (
+                this.selectable && e.shiftKey
+                && !e.target.closest(".escr-select-checkbox, .escr-row-actions, button, input")
+            ) {
+                this.onToggleSelected(e, parseInt(item[this.itemKey]), itemIndex + 1);
+                return;
+            }
             if (!this.onRowClick) return;
 
             // if the clicked element (or its parent) matches an ignored selector, do nothing

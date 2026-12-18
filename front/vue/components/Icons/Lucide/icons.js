@@ -11,9 +11,11 @@ import {
     BrainCircuit,
     Check,
     ChevronDown,
+    ChevronRight,
     CircleCheck,
     CircleX,
     CloudUpload,
+    Download,
     FileArchive,
     FileCode,
     FileText,
@@ -45,6 +47,8 @@ import lucideIcon from "./lucideIcon";
 export const CheckCircleIcon = lucideIcon(CircleCheck, "escr-check-circle-icon");
 export const CheckIcon = lucideIcon(Check, "escr-check-icon");
 export const ChevronDownIcon = lucideIcon(ChevronDown, "escr-chevron-down-icon");
+export const ChevronRightIcon = lucideIcon(ChevronRight, "escr-chevron-right-icon");
+export const DownloadIcon = lucideIcon(Download, "escr-download-icon");
 export const IIIFIcon = lucideIcon(Globe, "escr-iiif-icon");
 export const LanguageIcon = lucideIcon(Languages, "escr-language-icon");
 export const ImagesIcon = lucideIcon(Images, "escr-images-icon");

@@ -308,6 +308,14 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(pod_image(''), '')
         self.assertEqual(pod_image('ghcr.io/o/r:main', '', 'pod-cu130-'), 'ghcr.io/o/r:pod-cu130-main')
 
+    def test_cuda13_image_follows_the_server_image_unless_set(self):
+        from escr_custom.settings import cuda13_image
+        env = {'ESCR_IMAGE': 'ghcr.io/o/r:main', 'RUNPOD_IMAGE_REPOSITORY': 'docker.io/o/pod'}
+        self.assertEqual(cuda13_image(env), 'docker.io/o/pod:pod-cu130-main')
+        self.assertEqual(cuda13_image({**env, 'RUNPOD_IMAGE_CUDA13': 'x/y:z'}), 'x/y:z')
+        # set but empty: no Blackwell GPUs
+        self.assertEqual(cuda13_image({**env, 'RUNPOD_IMAGE_CUDA13': ''}), '')
+
     def test_client_keeps_the_key_to_itself(self):
         client = RunPod()
         self.assertNotIn(KEY, repr(client))

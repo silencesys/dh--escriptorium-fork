@@ -345,3 +345,32 @@ html:has(#main.escr-vue-enabled) #models-table tr.collapse > td:first-child {
     padding-left: 32px;
     color: var(--text2);
 }
+
+/* sharing (a model's page): who it is shared with, then a form per kind,
+   side by side when there's room; only stopping a share turns red */
+html:has(#main.escr-vue-enabled) .escr-model-share {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-share .escr-icon {
+    flex: none;
+    color: var(--text3);
+}
+html:has(#main.escr-vue-enabled) .escr-model-sharing .escr-tasks-actions form {
+    display: inline-flex;
+    margin: 0;
+}
+html:has(#main.escr-vue-enabled) .escr-model-sharing .escr-model-unshare:hover {
+    color: var(--alert);
+}
+html:has(#main.escr-vue-enabled) .escr-model-sharing-empty {
+    margin: 0;
+    color: var(--text3);
+    font-size: 13px;
+}
+html:has(#main.escr-vue-enabled) .escr-model-share-forms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0 24px;
+}

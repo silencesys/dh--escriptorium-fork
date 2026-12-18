@@ -1,11 +1,11 @@
 """
 Models as cards and a model's page (escr_custom/ocrmodels).
 """
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 from django.urls import reverse
 from escr_custom.runs.models import TrainingRun
 
-from core.models import OcrModel
+from core.models import OcrModel, OcrModelRight
 from core.tests.factory import CoreFactoryTestCase
 
 
@@ -54,7 +54,7 @@ class ModelPagesTestCase(CoreFactoryTestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse('model-detail', args=[self.model.pk]))
         self.assertContains(response, '<h1>latin</h1>', html=True)
-        self.assertContains(response, reverse('model-rights', args=[self.model.pk]))
+        self.assertContains(response, 'id="sharing"')
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(reverse('model-detail', args=[self.model.pk])).status_code, 404)
 
@@ -98,3 +98,48 @@ class ModelPagesTestCase(CoreFactoryTestCase):
     def test_owners_without_the_permission_get_no_public_switch(self):
         self.client.force_login(self.user)
         self.assertNotContains(self.client.get(reverse('model-detail', args=[self.model.pk])), 'Make public')
+
+    def test_owner_shares_with_a_user_and_a_team_from_the_page(self):
+        team = Group.objects.create(name='Saga team')
+        self.user.groups.add(team)
+        self.client.force_login(self.user)
+        page = reverse('model-detail', args=[self.model.pk])
+        self.assertContains(self.client.get(page), f'<option value="{team.pk}">Saga team</option>', html=True)
+        response = self.client.post(reverse('model-share', args=[self.model.pk]), {'user': self.other.username})
+        self.assertRedirects(response, page + '#sharing', fetch_redirect_response=False)
+        self.client.post(reverse('model-share', args=[self.model.pk]), {'group': team.pk})
+        self.assertEqual(set(self.model.ocr_model_rights.values_list('user', 'group')),
+                         {(self.other.pk, None), (None, team.pk)})
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(page).status_code, 200)
+
+    def test_an_unknown_user_is_told_not_shared(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse('model-share', args=[self.model.pk]), {'user': 'nobody'}, follow=True)
+        self.assertContains(response, 'Unknown user or already shared')
+        self.assertFalse(self.model.ocr_model_rights.exists())
+
+    def test_owner_stops_sharing_and_others_cannot(self):
+        right = OcrModelRight.objects.create(ocr_model=self.model, user=self.other)
+        url = reverse('model-unshare', args=[self.model.pk, right.pk])
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_login(self.user)
+        self.assertRedirects(self.client.post(url), reverse('model-detail', args=[self.model.pk]) + '#sharing',
+                             fetch_redirect_response=False)
+        self.assertFalse(OcrModelRight.objects.filter(pk=right.pk).exists())
+
+    def test_rights_page_leads_to_the_models_page_in_the_new_ui(self):
+        self.client.force_login(self.user)
+        url = reverse('model-rights', args=[self.model.pk])
+        self.assertRedirects(self.client.get(url), reverse('model-detail', args=[self.model.pk]) + '#sharing',
+                             fetch_redirect_response=False)
+        self.user.legacy_mode = True
+        self.user.save()
+        self.assertTemplateUsed(self.client.get(url), 'core/models_list/rights/main.html')
+
+    def test_public_model_has_no_sharing(self):
+        self.model.public = True
+        self.model.save()
+        self.client.force_login(self.user)
+        self.assertNotContains(self.client.get(reverse('model-detail', args=[self.model.pk])), 'id="sharing"')
