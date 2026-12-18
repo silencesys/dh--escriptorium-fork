@@ -328,15 +328,15 @@ class HooksTestCase(SimpleTestCase):
         tasks.recognition_training_classes('TorchVGSLModel')
         trainer = mock.Mock()
         hooks._wrap_trainer(trainer)(accelerator='cpu')
-        trainer.assert_called_once_with(accelerator='cpu', max_epochs=12, min_epochs=2, freeze_backbone=300,
-                                        gradient_clip_val=1.0, accumulate_grad_batches=1)
+        trainer.assert_called_once_with(accelerator='cpu', max_epochs=12, min_epochs=2, freeze_backbone=300)
 
-    def test_trainer_clips_gradients_as_ketos_does(self):
-        # kraken's modules never read these from their config: only ketos passes them on
+    def test_gradients_are_clipped_only_when_chosen(self):
+        # as upstream trains; kraken's modules never read these from their config
         trainer = mock.Mock()
         with mock.patch('escr_custom.runs.recorder.begin'):
             hooks._wrap_trainer(trainer)()
-        self.assertEqual(trainer.call_args.kwargs['gradient_clip_val'], 1.0)
+        self.assertNotIn('gradient_clip_val', trainer.call_args.kwargs)
+        self.assertNotIn('accumulate_grad_batches', trainer.call_args.kwargs)
         self.run_with({'gradient_clip_val': 0.5, 'accumulate_grad_batches': 4})
         with mock.patch('escr_custom.runs.recorder.begin'):
             hooks._wrap_trainer(trainer)()

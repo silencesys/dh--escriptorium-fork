@@ -250,14 +250,14 @@ export default {
         targetOptions() {
             return [
                 {
-                    label: "This server",
-                    value: "server",
-                    selected: this.target === "server",
-                },
-                {
                     label: `RunPod · ${this.remote.gpu}`,
                     value: "runpod",
                     selected: this.target === "runpod",
+                },
+                {
+                    label: "This server",
+                    value: "server",
+                    selected: this.target === "server",
                 },
             ];
         },

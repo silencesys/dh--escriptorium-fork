@@ -137,7 +137,7 @@
                     </label>
                     <label
                         class="escr-setting"
-                        title="Caps how far one step can move the model; 0 turns it off"
+                        title="Caps how far one step can move the model; ketos uses 1. Empty: off"
                     >
                         <span>Gradient clipping</span>
                         <input
@@ -145,7 +145,7 @@
                             type="number"
                             min="0"
                             step="any"
-                            :placeholder="placeholder('gradient_clip_val')"
+                            placeholder="Off"
                             :class="{ invalid: invalid.includes('gradient_clip_val') }"
                             :disabled="disabled"
                         >

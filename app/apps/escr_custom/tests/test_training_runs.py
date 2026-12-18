@@ -6,7 +6,13 @@ from datetime import timedelta
 
 from django.urls import reverse
 from django.utils import timezone
-from escr_custom.remote.bundle import TRAIN_ACCURACY, epoch_metrics, training_accuracy
+from escr_custom.remote.bundle import (
+    TRAIN_ACCURACY,
+    VAL_LOSS,
+    epoch_metrics,
+    training_accuracy,
+    validation_loss,
+)
 from escr_custom.runs import recorder
 from escr_custom.runs.display import chart, run_display, status_of
 from escr_custom.runs.models import TrainingRun
@@ -58,6 +64,54 @@ class RecorderTestCase(CoreFactoryTestCase):
         self.assertEqual(logged, [])
         self.assertEqual(TRAIN_ACCURACY, 'train_accuracy')
 
+    def test_validation_loss_is_krakens_loss_on_the_validations_own_outputs(self):
+        import torch
+
+        class Net(torch.nn.Module):
+            criterion = torch.nn.CTCLoss(reduction='sum', zero_infinity=True)
+
+            def forward(self, x, seq_lens):
+                return x, seq_lens
+
+        logged = []
+        module = type('Recognizer', (), {'net': Net(), 'log': lambda self, *args, **kwargs: logged.append(args)})()
+        trainer = type('Trainer', (), {'sanity_checking': False})()
+        callback = validation_loss()
+        callback.on_validation_epoch_start(trainer, module)
+        torch.manual_seed(0)
+        batches = []
+        for lines in (2, 1):
+            batch = {'image': torch.randn(lines, 5, 1, 8), 'seq_lens': torch.full((lines,), 8),
+                     'target': torch.tensor([1, 2, 3] * lines), 'target_lens': torch.full((lines,), 3)}
+            module.net.forward(batch['image'], batch['seq_lens'])  # as kraken's validation_step
+            callback.on_validation_batch_end(trainer, module, None, batch, 0)
+            batches.append(batch)
+        callback.on_validation_epoch_end(trainer, module)
+
+        def loss(batch):
+            return float(Net.criterion(batch['image'].squeeze(2).log_softmax(1).permute(2, 0, 1),
+                                       batch['target'], batch['seq_lens'], batch['target_lens']))
+        # per batch, averaged over the lines as kraken's train_loss
+        expected = (loss(batches[0]) * 2 + loss(batches[1])) / 3
+        self.assertEqual(logged[0][0], VAL_LOSS)
+        self.assertAlmostEqual(logged[0][1], expected, places=5)
+        self.assertNotIn('forward', vars(module.net))
+
+    def test_validation_loss_leaves_other_trainings_alone(self):
+        import torch
+
+        net = torch.nn.Module()
+        net.criterion = torch.nn.BCEWithLogitsLoss()
+        logged = []
+        module = type('Segmenter', (), {'net': net, 'log': lambda self, *args, **kwargs: logged.append(args)})()
+        trainer = type('Trainer', (), {'sanity_checking': False})()
+        callback = validation_loss()
+        callback.on_validation_epoch_start(trainer, module)
+        callback.on_validation_epoch_end(trainer, module)
+        self.assertTrue(callback.off)
+        self.assertEqual(logged, [])
+        self.assertNotIn('forward', vars(net))
+
     def test_a_training_task_records_its_epochs(self):
         kwargs = {'max_epochs': 20, 'callbacks': [Feedback(None)]}
         pk = recorder.begin(kwargs, 'recognition', 'task-1', 'TorchVGSLModel',
@@ -92,10 +146,10 @@ class RecorderTestCase(CoreFactoryTestCase):
         self.addCleanup(hooks._current.update, {'task_id': None, 'kind': None})
         hooks._start(task=task, kwargs={}, task_id='task-1')
         made = hooks._wrap_trainer(lambda **kwargs: kwargs)(callbacks=[])
-        # a recognition trained here: its training accuracy measured, recorded, stoppable
+        # a recognition trained here: its validation loss and training accuracy measured, recorded, stoppable
         self.assertEqual([type(c).__name__ for c in made['callbacks']],
-                         ['TrainingAccuracy', 'Recorder', 'StopWhenAsked'])
-        self.assertIsInstance(made['callbacks'][1], recorder.Recorder)
+                         ['ValidationLoss', 'TrainingAccuracy', 'Recorder', 'StopWhenAsked'])
+        self.assertIsInstance(made['callbacks'][2], recorder.Recorder)
         self.assertEqual(TrainingRun.objects.get().kind, 'recognition')
         hooks._end(task=task, state='SUCCESS')
         self.assertEqual(TrainingRun.objects.get().status, TrainingRun.DONE)
@@ -122,8 +176,21 @@ class DisplayTestCase(CoreFactoryTestCase):
         self.assertEqual(display['table_heads'][:3], ['CER', 'Training CER', 'WER'])
         self.assertEqual(display['verdict']['level'], 'good')
         self.assertEqual(display['loss_chart']['ticks'], ['5', '2.5', '0'])
+        # no validation loss: the training loss keeps the training's line
+        self.assertEqual([(s['label'], s['index']) for s in display['loss_chart']['series']],
+                         [('Training loss', 2)])
         self.assertEqual(display['remaining'], timedelta(minutes=6))
         self.assertEqual(len(display['table']), 4)
+
+    def test_validation_and_training_keep_their_lines_in_both_charts(self):
+        run = self.run_with(3)
+        for entry in run.epochs:
+            entry['metrics']['val_loss'] = 6.0
+        display = run_display(run)
+        for name in ('accuracy_chart', 'loss_chart'):
+            self.assertEqual([s['index'] for s in display[name]['series']], [1, 2])
+        self.assertEqual([s['label'] for s in display['loss_chart']['series']], ['Validation loss', 'Training loss'])
+        self.assertEqual([p['index'] for p in display['loss_chart']['columns'][0]['points']], [1, 2])
 
     def test_validation_worse_while_training_better_is_overfitting(self):
         run = self.run_with(0)

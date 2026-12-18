@@ -54,7 +54,8 @@ LONG_LABEL = {
 SHORT_LABEL = {'cer': _('CER'), 'train_cer': _('Training CER'), 'wer': _('WER')}
 # the table's columns besides the main chart's and the losses
 MORE_COLUMNS = {'recognition': (('wer', _('WER')),)}
-LOSS = (('train_loss', _('Training loss')), ('val_loss', _('Validation loss')))
+# validation first, as in the main chart: each keeps its line in both
+LOSS = (('val_loss', _('Validation loss')), ('train_loss', _('Training loss')))
 # error rates: the kraken accuracy they are the complement of
 ERRORS = {'cer': ('val_accuracy', 'val_metric'), 'wer': ('val_word_accuracy',),
           'train_cer': ('train_accuracy',)}
@@ -126,12 +127,15 @@ def tick_label(value, percent):
 
 
 def chart(run, entries, series, percent, best_epoch=None, scale='score'):
-    """A chart: {series: [{key, label, path, last}], ticks, columns} or None."""
-    found = [(key, label, [metric(entry, key) for entry in entries]) for key, label in series]
-    found = [(key, label, values) for key, label, values in found if any(v is not None for v in values)]
+    """A chart: {series: [{key, index, label, path, last}], ticks, columns} or
+    None. A series' index (its line's style) is its place in `series`, kept when
+    another has no figures."""
+    found = [(index, key, label, [metric(entry, key) for entry in entries])
+             for index, (key, label) in enumerate(series, 1)]
+    found = [line for line in found if any(v is not None for v in line[3])]
     if not found:
         return None
-    every = [v for _key, _label, values in found for v in values if v is not None]
+    every = [v for *_line, values in found for v in values if v is not None]
     low, high, ticks = axis(every, percent, scale)
     span = (high - low) or 1
     count = len(entries)
@@ -144,7 +148,7 @@ def chart(run, entries, series, percent, best_epoch=None, scale='score'):
         return max(0, min(100, (value - low) * 100 / span))
 
     lines = []
-    for index, (key, label, values) in enumerate(found):
+    for index, key, label, values in found:
         path, pen_up = [], True
         for n, value in enumerate(values):
             if value is None:
@@ -153,14 +157,14 @@ def chart(run, entries, series, percent, best_epoch=None, scale='score'):
             path.append(f'{"M" if pen_up else "L"}{x(n):.2f} {100 - y(value):.2f}')
             pen_up = False
         last = next((v for v in reversed(values) if v is not None), None)
-        lines.append({'key': key, 'index': index + 1, 'label': label, 'path': ' '.join(path),
+        lines.append({'key': key, 'index': index, 'label': label, 'path': ' '.join(path),
                       'single': count == 1, 'last': format_value(last, percent)})
     columns = []
     for n, entry in enumerate(entries):
         points = []
-        for index, (key, label, values) in enumerate(found):
+        for index, _key, label, values in found:
             if values[n] is not None:
-                points.append({'index': index + 1, 'label': label, 'y': round(y(values[n]), 2),
+                points.append({'index': index, 'label': label, 'y': round(y(values[n]), 2),
                                'value': format_value(values[n], percent)})
         top = max((point['y'] for point in points), default=0)
         columns.append({'epoch': entry['epoch'] + 1, 'points': points,

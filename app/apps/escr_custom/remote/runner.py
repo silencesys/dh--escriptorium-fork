@@ -285,7 +285,7 @@ def train(api, run, size, sha256):
 
     checkpoint = ModelCheckpoint(dirpath=str(checkpoints), **spec['checkpoint'])
     trainer = KrakenTrainer(accelerator='gpu', devices=[0],
-                            callbacks=[checkpoint, bundle.training_accuracy(),
+                            callbacks=[checkpoint, bundle.validation_loss(), bundle.training_accuracy(),
                                        make_reporter(api, run, checkpoints), make_pace()],
                             **spec['trainer'])
     log.info('Run %s: training %s on %s, %g CPUs, %s data loading workers', run, type(module).__name__,

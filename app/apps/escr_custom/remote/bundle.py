@@ -200,6 +200,74 @@ def training_accuracy():
     return TrainingAccuracy()
 
 
+# the loss on the validation lines, which kraken's recognition training doesn't log
+VAL_LOSS = 'val_loss'
+
+
+def validation_loss():
+    """A callback that logs VAL_LOSS: the CTC loss of the outputs kraken's
+    validation computes anyway (no second pass over the lines), per batch and
+    averaged as kraken's `train_loss`, so the two curves compare.
+
+    Recognition only; on any error it switches itself off rather than stop
+    the training."""
+    from lightning.pytorch.callbacks import Callback
+
+    class ValidationLoss(Callback):
+        def __init__(self):
+            self.off = False
+            self.net = None
+            self.outputs = None
+            self.total = self.lines = 0
+
+        def on_validation_epoch_start(self, trainer, pl_module):
+            import torch
+
+            if self.off or trainer.sanity_checking:
+                return
+            net = getattr(pl_module, 'net', None)
+            if not isinstance(getattr(net, 'criterion', None), torch.nn.CTCLoss):
+                self.off = True
+                return
+            forward = net.forward
+
+            def capture(*args, **kwargs):
+                self.outputs = forward(*args, **kwargs)
+                return self.outputs
+
+            # kraken's validation calls net.forward itself: a forward hook wouldn't see it
+            net.forward = capture
+            self.net, self.total, self.lines = net, 0.0, 0
+
+        def on_validation_batch_end(self, trainer, pl_module, outputs, batch, batch_idx, dataloader_idx=0):
+            if self.net is None or self.outputs is None:
+                return
+            try:
+                (logits, olens), self.outputs = self.outputs, None
+                loss = self.net.criterion(logits.squeeze(2).log_softmax(1).permute(2, 0, 1),
+                                          batch['target'], olens, batch['target_lens'])
+                lines = len(batch['target_lens'])
+                self.total += float(loss) * lines
+                self.lines += lines
+            except Exception:
+                logging.getLogger(__name__).warning('No validation loss from now on', exc_info=True)
+                self.off = True
+                self.restore()
+
+        def on_validation_epoch_end(self, trainer, pl_module):
+            measured = self.net is not None and self.lines
+            self.restore()
+            if measured:
+                pl_module.log(VAL_LOSS, self.total / self.lines, on_step=False, on_epoch=True)
+
+        def restore(self):
+            if self.net is not None:
+                del self.net.forward
+            self.net = self.outputs = None
+
+    return ValidationLoss()
+
+
 # what the training's numbers say besides lightning's own metrics
 EXTRA_PREFIX = 'escr_'
 MAX_METRICS = 60

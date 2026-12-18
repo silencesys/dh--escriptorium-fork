@@ -5,7 +5,8 @@
  *
  * A chart has one axis and at most two series: the first in the accent, the
  * second in orange and dashed (purple against orange stays apart for colour
- * vision deficiencies; the dash and the legend's labels carry it too).
+ * vision deficiencies; the dash and the legend's labels carry it too). In the
+ * CER and the loss charts, validation is the first and training the second.
  */
 html:has(#main.escr-vue-enabled) .escr-tasks {
     --series-1: var(--primary);
