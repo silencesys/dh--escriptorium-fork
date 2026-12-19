@@ -66,6 +66,15 @@ class OptionsTestCase(SimpleTestCase):
             ok, serializer = validate({'extra': {key: 1}})
             self.assertFalse(ok, key)
 
+    def test_precision_only_on_runpod(self):
+        ok, serializer = validate({'precision': 'bf16-mixed'})
+        self.assertFalse(ok)
+        self.assertIn('precision', serializer.errors)
+        serializer = TrainingOptionsSerializer(data={'extra': {'precision': 'bf16-mixed'}},
+                                               context={'job': 'recognition', 'on_gpu': True})
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(split(serializer.validated_data)['trainer'], {'precision': 'bf16-mixed'})
+
     @override_settings(KRAKEN_TRAINING_BATCH_SIZE_MAX=32)
     def test_batch_size(self):
         ok, serializer = validate({'batch_size': 8})

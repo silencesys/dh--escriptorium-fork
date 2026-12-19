@@ -10,7 +10,8 @@ exactly like upstream does.
 Settings that size the job for the server (device, precision, threads, data
 loading) stay with the administrator and are refused here. The batch size of
 a recognition training may be chosen, up to the server's
-KRAKEN_TRAINING_BATCH_SIZE_MAX.
+KRAKEN_TRAINING_BATCH_SIZE_MAX, and so may the precision of a training on
+RunPod, whose pod is then a GPU that has it (remote/runpod.py).
 """
 from django.conf import settings
 from rest_framework import serializers
@@ -23,6 +24,8 @@ SEGMENTATION = 'segmentation'
 SCHEDULES = ['constant', 'cosine', 'reduceonplateau', '1cycle', 'exponential', 'step']
 OPTIMIZERS = ['AdamW', 'Adam', 'SGD', 'RMSprop']
 NORMALIZATIONS = ['NFC', 'NFD', 'NFKC', 'NFKD']
+# Lightning's precisions a training on RunPod may choose
+PRECISIONS = ['32', 'bf16-mixed']
 # recognition architectures for a model trained from scratch (a base model
 # brings its own); values are the names upstream's tasks use for them
 ARCHITECTURES = {
@@ -70,7 +73,7 @@ BLOCKED_EXTRA = {
 class TrainingOptionsSerializer(serializers.Serializer):
     """
     Validates the options of one training. The context carries `job`
-    (RECOGNITION or SEGMENTATION) and `has_base_model`.
+    (RECOGNITION or SEGMENTATION), `has_base_model` and `on_gpu` (on RunPod).
     """
     # how long
     epochs = serializers.IntegerField(required=False, min_value=1, max_value=1000)
@@ -108,6 +111,8 @@ class TrainingOptionsSerializer(serializers.Serializer):
     batch_size = serializers.IntegerField(required=False, min_value=1)
     freeze_backbone = serializers.IntegerField(required=False, min_value=0, max_value=1_000_000)
     architecture = serializers.ChoiceField(required=False, choices=list(ARCHITECTURES))
+    # on RunPod only
+    precision = serializers.ChoiceField(required=False, choices=PRECISIONS)
     # any other field of kraken's configs, as {name: value}
     extra = serializers.DictField(required=False)
 
@@ -151,6 +156,9 @@ class TrainingOptionsSerializer(serializers.Serializer):
         if data.get('validation') != 'collection' and 'validation_collection' in data:
             raise serializers.ValidationError(
                 {'validation_collection': 'Only when validating on a collection (validation: "collection").'})
+        if 'precision' in data and not self.context.get('on_gpu'):
+            raise serializers.ValidationError(
+                {'precision': 'Only for a training on RunPod: this server trains at its own precision.'})
         limit = max_batch_size()
         if data.get('batch_size', 0) > limit:
             raise serializers.ValidationError(
@@ -265,6 +273,8 @@ def split(options):
         trainer['min_epochs'] = options['min_epochs']
     if options.get('freeze_backbone'):
         trainer['freeze_backbone'] = options['freeze_backbone']
+    if options.get('precision'):
+        trainer['precision'] = options['precision']
     return {
         'config': {k: options[k] for k in CONFIG_FIELDS if k in options},
         'data': {k: options[k] for k in DATA_FIELDS if k in options},

@@ -22,37 +22,55 @@
                 </a>
             </summary>
             <dl>
-                <dt>Role</dt>
-                <dd>{{ model.job }}</dd>
-                <dt>Script</dt>
-                <dd>{{ model.script || "-" }}</dd>
-                <dt>Size</dt>
-                <dd>{{ filesize(model.file_size) }}</dd>
-                <dt>Trained from</dt>
-                <dd>{{ model.parent || "-" }}</dd>
-                <dt>Status</dt>
-                <dd>
-                    <span
-                        class="escr-state"
-                        :class="isTrained(model) ? 'escr-state--finished' : 'escr-state--canceled'"
-                    >
-                        <component :is="isTrained(model) ? 'CheckIcon' : 'XIcon'" />
-                        {{ isTrained(model) ? "Trained" : "Not yet" }}
-                    </span>
-                </dd>
-                <dt>Accuracy</dt>
-                <dd>
-                    {{ model.accuracy_percent ? `${model.accuracy_percent.toFixed(2)}%` : "-" }}
-                </dd>
-                <dt>Rights</dt>
-                <dd>{{ model.rights }}</dd>
-                <dt>Sharing</dt>
-                <dd v-if="model.can_share">
-                    <a :href="`/model/${model.pk}/#sharing`">Share</a>
-                </dd>
-                <dd v-else>
-                    -
-                </dd>
+                <div>
+                    <dt>Role</dt>
+                    <dd>{{ model.job }}</dd>
+                </div>
+                <div>
+                    <dt>Script</dt>
+                    <dd>{{ model.script || "-" }}</dd>
+                </div>
+                <div>
+                    <dt>Size</dt>
+                    <dd>{{ filesize(model.file_size) }}</dd>
+                </div>
+                <div>
+                    <dt>Status</dt>
+                    <dd>
+                        <span
+                            class="escr-state"
+                            :class="`escr-state--${isTrained(model) ? 'finished' : 'canceled'}`"
+                        >
+                            <component :is="isTrained(model) ? 'CheckIcon' : 'XIcon'" />
+                            {{ isTrained(model) ? "Trained" : "Not yet" }}
+                        </span>
+                    </dd>
+                </div>
+                <div class="escr-model-wide">
+                    <dt>Trained from</dt>
+                    <dd>{{ model.parent || "-" }}</dd>
+                </div>
+                <div>
+                    <dt>Accuracy</dt>
+                    <dd>
+                        {{
+                            model.accuracy_percent ? `${model.accuracy_percent.toFixed(2)}%` : "-"
+                        }}
+                    </dd>
+                </div>
+                <div>
+                    <dt>Rights</dt>
+                    <dd>{{ model.rights }}</dd>
+                </div>
+                <div>
+                    <dt>Sharing</dt>
+                    <dd v-if="model.can_share">
+                        <a :href="`/model/${model.pk}/#sharing`">Share</a>
+                    </dd>
+                    <dd v-else>
+                        -
+                    </dd>
+                </div>
             </dl>
         </details>
     </div>

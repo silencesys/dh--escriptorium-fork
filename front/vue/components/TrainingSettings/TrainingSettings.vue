@@ -48,11 +48,18 @@
                         <span class="sr-only">Architecture</span>
                         <select
                             v-model="fields.architecture"
+                            aria-describedby="escr-help-architecture"
                             :disabled="disabled"
                         >
                             <option value="">VGSL (kraken's classic)</option>
                             <option value="ppocrv6">PP-OCRv6</option>
                         </select>
+                        <small
+                            id="escr-help-architecture"
+                            class="escr-setting-help"
+                        >
+                            {{ help.architecture }}
+                        </small>
                     </label>
                     <label
                         v-if="fields.architecture === 'ppocrv6'"
@@ -61,6 +68,7 @@
                         <span>Model size</span>
                         <select
                             v-model="fields.variant"
+                            aria-describedby="escr-help-variant"
                             :disabled="disabled"
                         >
                             <option value="">Default ({{ defaults.variant || "small" }})</option>
@@ -68,6 +76,12 @@
                             <option value="small">Small</option>
                             <option value="medium">Medium</option>
                         </select>
+                        <small
+                            id="escr-help-variant"
+                            class="escr-setting-help"
+                        >
+                            {{ help.variant }}
+                        </small>
                     </label>
                 </div>
             </fieldset>
@@ -79,6 +93,7 @@
                         <span>Schedule</span>
                         <select
                             v-model="fields.schedule"
+                            aria-describedby="escr-help-schedule"
                             :disabled="disabled"
                         >
                             <option value="">
@@ -92,23 +107,36 @@
                                 {{ scheduleLabel(sched) }}
                             </option>
                         </select>
+                        <small
+                            id="escr-help-schedule"
+                            class="escr-setting-help"
+                        >
+                            {{ help.schedule }}
+                        </small>
                     </label>
-                    <label class="escr-setting">
-                        <span>Rate</span>
+                    <label class="escr-setting escr-setting--wide">
+                        <span>Learning rate</span>
                         <select
                             v-model="fields.lratePreset"
+                            aria-describedby="escr-help-lrate"
                             :disabled="disabled"
                         >
-                            <option value="">Default ({{ formatRate(defaults.lrate) }})</option>
+                            <option value="">Default ({{ rateLabel(defaults.lrate) }})</option>
                             <option
                                 v-for="rate in learningRates"
                                 :key="rate"
                                 :value="rate"
                             >
-                                {{ rate }}
+                                {{ rateLabel(rate) }}
                             </option>
                             <option value="custom">Custom…</option>
                         </select>
+                        <small
+                            id="escr-help-lrate"
+                            class="escr-setting-help"
+                        >
+                            {{ help.lrate }}
+                        </small>
                     </label>
                     <label class="escr-setting">
                         <span>Warmup (steps)</span>
@@ -116,9 +144,16 @@
                             v-model="fields.warmup"
                             type="number"
                             min="0"
+                            aria-describedby="escr-help-warmup"
                             :placeholder="placeholder('warmup')"
                             :disabled="disabled"
                         >
+                        <small
+                            id="escr-help-warmup"
+                            class="escr-setting-help"
+                        >
+                            {{ help.warmup }}
+                        </small>
                     </label>
                     <label
                         v-if="isRecognition"
@@ -130,15 +165,19 @@
                             type="number"
                             min="1"
                             :max="batchSizeLimit"
+                            aria-describedby="escr-help-batch_size"
                             :placeholder="placeholder('batch_size')"
                             :disabled="disabled"
                             :class="{ invalid: invalid.includes('batch_size') }"
                         >
+                        <small
+                            id="escr-help-batch_size"
+                            class="escr-setting-help"
+                        >
+                            {{ help.batch_size }}
+                        </small>
                     </label>
-                    <label
-                        class="escr-setting"
-                        title="Caps how far one step can move the model; ketos uses 1. Empty: off"
-                    >
+                    <label class="escr-setting">
                         <span>Gradient clipping</span>
                         <input
                             v-model="fields.gradient_clip_val"
@@ -146,9 +185,16 @@
                             min="0"
                             step="any"
                             placeholder="Off"
+                            aria-describedby="escr-help-gradient_clip_val"
                             :class="{ invalid: invalid.includes('gradient_clip_val') }"
                             :disabled="disabled"
                         >
+                        <small
+                            id="escr-help-gradient_clip_val"
+                            class="escr-setting-help"
+                        >
+                            {{ help.gradient_clip_val }}
+                        </small>
                     </label>
                     <label
                         v-if="fields.lratePreset === 'custom'"
@@ -174,10 +220,17 @@
                             v-model.trim="fields[p.key]"
                             type="text"
                             inputmode="decimal"
+                            :aria-describedby="`escr-help-${p.key}`"
                             :placeholder="placeholder(p.key)"
                             :class="{ invalid: invalid.includes(p.key) }"
                             :disabled="disabled"
                         >
+                        <small
+                            :id="`escr-help-${p.key}`"
+                            class="escr-setting-help"
+                        >
+                            {{ p.help }}
+                        </small>
                     </label>
                 </div>
             </fieldset>
@@ -191,9 +244,16 @@
                             v-model="fields.epochs"
                             type="number"
                             min="1"
+                            aria-describedby="escr-help-epochs"
                             :placeholder="placeholder('epochs')"
                             :disabled="disabled"
                         >
+                        <small
+                            id="escr-help-epochs"
+                            class="escr-setting-help"
+                        >
+                            {{ help.epochs }}
+                        </small>
                     </label>
                     <label class="escr-setting">
                         <span>Min epochs</span>
@@ -201,27 +261,53 @@
                             v-model="fields.min_epochs"
                             type="number"
                             min="0"
+                            aria-describedby="escr-help-min_epochs"
                             :placeholder="placeholder('min_epochs')"
                             :disabled="disabled"
                         >
-                    </label>
-                    <label class="escr-setting escr-setting--check">
-                        <input
-                            v-model="fields.stopEarly"
-                            type="checkbox"
-                            :disabled="disabled"
+                        <small
+                            id="escr-help-min_epochs"
+                            class="escr-setting-help"
                         >
-                        <span>Stop early</span>
+                            {{ help.min_epochs }}
+                        </small>
                     </label>
+                    <!-- named like the fields, so its box lines up with Patience beside it -->
+                    <div class="escr-setting">
+                        <span id="escr-stop-early">Stop early</span>
+                        <label class="escr-setting--check">
+                            <input
+                                v-model="fields.stopEarly"
+                                type="checkbox"
+                                aria-labelledby="escr-stop-early escr-stop-early-when"
+                                aria-describedby="escr-help-stopEarly"
+                                :disabled="disabled"
+                            >
+                            <span id="escr-stop-early-when">When it stops improving</span>
+                        </label>
+                        <small
+                            id="escr-help-stopEarly"
+                            class="escr-setting-help"
+                        >
+                            {{ help.stopEarly }}
+                        </small>
+                    </div>
                     <label class="escr-setting">
                         <span>Patience (epochs)</span>
                         <input
                             v-model="fields.lag"
                             type="number"
                             min="1"
+                            aria-describedby="escr-help-lag"
                             :placeholder="placeholder('lag')"
                             :disabled="disabled || !fields.stopEarly"
                         >
+                        <small
+                            id="escr-help-lag"
+                            class="escr-setting-help"
+                        >
+                            {{ help.lag }}
+                        </small>
                     </label>
                 </div>
             </fieldset>
@@ -233,6 +319,7 @@
                         <span>Unicode normalization</span>
                         <select
                             v-model="fields.normalization"
+                            aria-describedby="escr-help-normalization"
                             :disabled="disabled"
                         >
                             <option value="">None</option>
@@ -244,15 +331,30 @@
                                 {{ n }}
                             </option>
                         </select>
-                    </label>
-                    <label class="escr-setting escr-setting--check escr-setting--wide">
-                        <input
-                            v-model="fields.augment"
-                            type="checkbox"
-                            :disabled="disabled"
+                        <small
+                            id="escr-help-normalization"
+                            class="escr-setting-help"
                         >
-                        <span>Augment images (helps with little training data)</span>
+                            {{ help.normalization }}
+                        </small>
                     </label>
+                    <div class="escr-setting escr-setting--wide">
+                        <label class="escr-setting--check">
+                            <input
+                                v-model="fields.augment"
+                                type="checkbox"
+                                aria-describedby="escr-help-augment"
+                                :disabled="disabled"
+                            >
+                            <span>Augment images</span>
+                        </label>
+                        <small
+                            id="escr-help-augment"
+                            class="escr-setting-help"
+                        >
+                            {{ help.augment }}
+                        </small>
+                    </div>
                 </div>
             </fieldset>
 
@@ -286,7 +388,6 @@
                     <label
                         v-if="validationMode === 'collection'"
                         class="escr-setting escr-setting--wide"
-                        title="Images in both collections aren't trained on"
                     >
                         <span>Collection</span>
                         <select
@@ -334,6 +435,40 @@
                 </div>
             </fieldset>
 
+            <fieldset
+                v-if="onGpu"
+                class="escr-settings-group"
+            >
+                <legend>GPU</legend>
+                <div class="escr-settings-grid">
+                    <label class="escr-setting escr-setting--wide">
+                        <span>Precision</span>
+                        <select
+                            v-model="fields.precision"
+                            aria-describedby="escr-help-precision"
+                            :disabled="disabled"
+                        >
+                            <option value="">
+                                Default ({{ precisionLabel(remotePrecision) }})
+                            </option>
+                            <option
+                                v-for="p in precisions"
+                                :key="p"
+                                :value="p"
+                            >
+                                {{ precisionLabel(p) }}
+                            </option>
+                        </select>
+                        <small
+                            id="escr-help-precision"
+                            class="escr-setting-help"
+                        >
+                            {{ help.precision }}
+                        </small>
+                    </label>
+                </div>
+            </fieldset>
+
             <fieldset class="escr-settings-group">
                 <legend>Advanced</legend>
                 <div class="escr-settings-grid">
@@ -344,8 +479,15 @@
                             rows="3"
                             spellcheck="false"
                             placeholder="--sched-patience 10"
+                            aria-describedby="escr-help-extra"
                             :disabled="disabled"
                         />
+                        <small
+                            id="escr-help-extra"
+                            class="escr-setting-help"
+                        >
+                            {{ help.extra }}
+                        </small>
                     </label>
                     <label
                         v-if="isRecognition && hasBaseModel"
@@ -357,8 +499,15 @@
                             type="number"
                             min="0"
                             placeholder="0, train every layer"
+                            aria-describedby="escr-help-freeze_backbone"
                             :disabled="disabled"
                         >
+                        <small
+                            id="escr-help-freeze_backbone"
+                            class="escr-setting-help"
+                        >
+                            {{ help.freeze_backbone }}
+                        </small>
                     </label>
                 </div>
             </fieldset>
@@ -394,19 +543,82 @@ const SCHEDULE_LABELS = {
 // the settings each schedule uses
 const SCHEDULE_PARAMS = {
     reduceonplateau: [
-        { key: "rop_patience", label: "Reduce after (epochs)" },
-        { key: "rop_factor", label: "Reduce by factor" },
+        {
+            key: "rop_patience",
+            label: "Reduce after (epochs)",
+            help: "Lowers the learning rate after this many epochs without improvement.",
+        },
+        {
+            key: "rop_factor",
+            label: "Reduce by factor",
+            help: "The rate is multiplied by this each time: 0.1 makes it ten times smaller.",
+        },
     ],
     step: [
-        { key: "step_size", label: "Step every (epochs)" },
-        { key: "gamma", label: "Decay factor" },
+        {
+            key: "step_size",
+            label: "Step every (epochs)",
+            help: "Lowers the learning rate every this many epochs.",
+        },
+        {
+            key: "gamma",
+            label: "Decay factor",
+            help: "The rate is multiplied by this each time: 0.5 halves it.",
+        },
     ],
-    exponential: [{ key: "gamma", label: "Decay factor" }],
+    exponential: [{
+        key: "gamma",
+        label: "Decay factor",
+        help: "The rate is multiplied by this after every epoch: 0.95 lowers it slowly.",
+    }],
     cosine: [
-        { key: "cos_t_max", label: "Reach the end at (epoch)" },
-        { key: "cos_min_lr", label: "Final learning rate" },
+        {
+            key: "cos_t_max",
+            label: "Reach the end at (epoch)",
+            help: "The epoch by which the rate has gently fallen to its lowest.",
+        },
+        {
+            key: "cos_min_lr",
+            label: "Final learning rate",
+            help: "The lowest the rate falls to.",
+        },
     ],
 };
+// what each setting does, in a sentence, for people who don't train models every day
+const HELP = {
+    architecture: "The kind of model built from scratch: VGSL is kraken's tried and tested one, "
+        + "PP-OCRv6 a newer one worth trying with many transcribed lines.",
+    variant: "A bigger model can learn more, but needs more lines and more time to train.",
+    schedule: "Whether the learning rate stays the same or is lowered as the model improves, "
+        + "to settle on the details.",
+    lrate: "How big a step the model takes each time it learns: fast learns sooner but may "
+        + "overshoot, careful suits fine-tuning a base model.",
+    warmup: "Starts with a smaller learning rate for this many steps, which steadies the "
+        + "first moments of training.",
+    batch_size: "How many lines the model reads before each learning step: more is faster "
+        + "but needs more memory.",
+    gradient_clip_val: "Stops a few unusual lines from pulling the model too far; leave empty "
+        + "unless training becomes unstable (ketos uses 1).",
+    epochs: "An epoch is one pass through all the training lines; training ends after this "
+        + "many at most.",
+    min_epochs: "Trains at least this many epochs, even when it stops improving.",
+    stopEarly: "Keeps the best version it reached.",
+    lag: "How many epochs without improvement to wait before stopping.",
+    normalization: "Writes characters that look alike the same way (é as one character, or as e "
+        + "and an accent); NFC suits most transcriptions.",
+    augment: "Also shows the model slightly altered copies of the lines (blurred, stretched, "
+        + "darker), so it copes better with new pages; trains slower.",
+    precision: "How finely the GPU calculates: bf16 is faster and lighter for PP-OCR, but "
+        + "slows VGSL models down; 32-bit is the safe choice.",
+    extra: "For experts: any other kraken setting, as ketos options or name = value lines.",
+    freeze_backbone: "Trains only the base model's last layer for this many steps first, so "
+        + "it learns new characters without forgetting what it knows.",
+};
+// a learning rate's pace, from fast to careful
+const RATE_PACES = [
+    [5e-3, "very fast"], [1e-3, "fast"], [3e-4, "medium"], [1e-4, "careful"], [0, "very careful"],
+];
+const PRECISION_LABELS = { "32": "32-bit", "bf16-mixed": "bf16", "16-mixed": "16-bit mixed" };
 // "Faster": fewer epochs and an earlier stop, for servers without a GPU
 const FASTER = {
     recognition: { epochs: 30, lag: 5 },
@@ -499,6 +711,7 @@ export default {
                 variant: "",
                 augment: false,
                 normalization: "",
+                precision: "",
                 validation: "",
                 validation_collection: "",
                 validation_pages: "",
@@ -516,6 +729,18 @@ export default {
         },
         learningRates() {
             return LEARNING_RATES;
+        },
+        help() {
+            return HELP;
+        },
+        precisions() {
+            return this.info?.choices?.precision || [];
+        },
+        /**
+         * What a training on RunPod trains at, unless it chooses
+         */
+        remotePrecision() {
+            return this.info?.remote?.precision || "32";
         },
         /**
          * The largest batch size this server lets a training choose
@@ -613,6 +838,7 @@ export default {
                     options.validation_collection = Number(f.validation_collection);
                 }
             } else if (f.validation_spread) options.validation_spread = f.validation_spread;
+            if (this.onGpu && f.precision) options.precision = f.precision;
             if (this.isRecognition && !this.hasBaseModel && f.architecture) {
                 options.architecture = f.architecture;
             }
@@ -706,6 +932,20 @@ export default {
         formatRate(rate) {
             if (rate === undefined || rate === null) return "";
             return rate < 0.01 ? Number(rate).toExponential() : String(rate);
+        },
+        /**
+         * 5e-4 as "5e-4 (0.0005) · medium", for people who don't read 5e-4
+         */
+        rateLabel(rate) {
+            if (rate === undefined || rate === null || rate === "") return "";
+            const value = Number(rate);
+            const pace = RATE_PACES.find(([floor]) => value >= floor)[1];
+            const short = this.formatRate(value);
+            const decimal = value.toFixed(10).replace(/0+$/, "");
+            return short === decimal ? `${short} · ${pace}` : `${short} (${decimal}) · ${pace}`;
+        },
+        precisionLabel(precision) {
+            return PRECISION_LABELS[precision] || precision;
         },
         scheduleLabel(schedule) {
             return SCHEDULE_LABELS[schedule] || schedule;

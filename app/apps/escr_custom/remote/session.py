@@ -36,6 +36,9 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.utils import timezone
+from escr_custom.training import stopping
+
+from reporting.models import TaskReport
 
 from . import bundle, turns
 from .models import RemoteTrainingJob as Job
@@ -241,6 +244,7 @@ class Session:
         if task_id:
             updates['task_id'] = task_id
         Job.objects.filter(pk=job_pk).update(**updates)
+        session._say(Job.PREPARING)
         session._catch_sigterm()
         return session
 
@@ -280,9 +284,10 @@ class Session:
                                           'update escr_custom/remote.')
             run = job.run + 1
             run_dir = media_relative(checkpoint.dirpath)
+            self._say(Job.PACKING)
             info = self._write_bundle(job, run, trainer, module, data, checkpoint)
             if not job.pod_id:
-                self._start_pod(job)
+                self._start_pod(job, str(trainer.kwargs.get('precision', '')).startswith('bf16'))
             Job.objects.filter(pk=job.pk).update(
                 run=run, run_state=Job.RUN_PENDING, run_dir=run_dir, bundle=info,
                 events=[], result={}, files=[], worker_seen_at=timezone.now())
@@ -331,17 +336,20 @@ class Session:
                 # for My Tasks: how far the training may go
                 'kind': self.kind, 'max_epochs': trainer.kwargs.get('max_epochs')}
 
-    def _start_pod(self, job):
-        """Asks RunPod for a pod on the cheapest of our GPUs it has free, in the
-        first cloud that has one; while none is free, asks again."""
+    def _start_pod(self, job, bf16=False):
+        """Asks RunPod for a pod on the cheapest of our GPUs it has free (with
+        bf16, for a bf16 training), in the first cloud that has one; while none
+        is free, asks again."""
+        self._say(Job.LOOKING)
         token = job.new_token()
         client = self.client()
         gpus = {cloud: client.gpus(cloud, settings.RUNPOD_MAX_GPU_PRICE, settings.RUNPOD_MIN_GPU_MEMORY,
-                                   blackwell=bool(settings.RUNPOD_IMAGE_CUDA13))
+                                   blackwell=bool(settings.RUNPOD_IMAGE_CUDA13), bf16=bf16)
                 for cloud in clouds()}
         if not any(gpus.values()):
             raise RemoteTrainingError(
-                f'RunPod rents no GPU with {settings.RUNPOD_MIN_GPU_MEMORY} GB or more for '
+                f'RunPod rents no GPU{" with bf16" if bf16 else ""} with '
+                f'{settings.RUNPOD_MIN_GPU_MEMORY} GB or more for '
                 f'${settings.RUNPOD_MAX_GPU_PRICE:g} an hour or less (RUNPOD_MAX_GPU_PRICE, '
                 'RUNPOD_MIN_GPU_MEMORY).')
         # the token works from now on, so the pod is never refused
@@ -369,7 +377,7 @@ class Session:
                     # the pod's own time to start counts from here
                     Job.objects.filter(pk=job.pk).update(
                         pod_id=pod['id'], pod_cost_per_hour=pod.get('cost'), pod_requested_at=now,
-                        gpu=f"{gpu['name']} ({cloud.lower()})"[:100], message='')
+                        gpu=f"{gpu['name']} ({cloud.lower()})"[:100], message=Job.BOOTING)
                     logger.info('Remote training %s: pod %s requested (%s, %s cloud, until %s)',
                                 job.pk, pod['id'], gpu['id'], cloud.lower(), deadline.isoformat())
                     return
@@ -382,12 +390,13 @@ class Session:
                     f'No GPU was free on RunPod ({names(gpus)}; {where} '
                     f'cloud) for {settings.REMOTE_TRAINING_START_MINUTES:g} minutes. Try again later.')
             Job.objects.filter(pk=job.pk).update(
-                message='Waiting for a GPU to be free on RunPod.', worker_seen_at=timezone.now())
+                message=Job.NO_GPU_FREE, worker_seen_at=timezone.now())
             self._sleep(CAPACITY_RETRY_SECONDS)
 
     def _wait(self, trainer, checkpoint, run):
         applied = 0
         last_pod_check = time.monotonic()
+        pod_stopped = None
         while True:
             self._check_signal()
             job = self._job()
@@ -406,11 +415,22 @@ class Session:
             if job.run_state == Job.RUN_FAILED:
                 raise RemoteTrainingError(
                     f"The training failed on the GPU: {job.result.get('error') or 'no reason given'}")
+            # stopped by its user, or its pod gone: it ends at once with its best epoch so far
+            asked = stopping.requested(job.task_id)
+            if (asked or pod_stopped) and self._keep_best(job, checkpoint):
+                if not asked:
+                    self._report(f'The GPU pod stopped ({pod_stopped}) before the training ended: '
+                                 'the training keeps its best model so far.')
+                return
+            if pod_stopped:
+                self._pod_failed(job, pod_stopped)
             now = timezone.now()
             self._check_time(job, now)
             if time.monotonic() - last_pod_check > POD_CHECK_SECONDS:
                 last_pod_check = time.monotonic()
-                self._check_pod(job)
+                pod_stopped = self._stopped_pod(job)
+                if pod_stopped:
+                    continue  # read the job again: it may have ended, or sent epochs, meanwhile
             Job.objects.filter(pk=job.pk).update(worker_seen_at=now)
             self._sleep(POLL_SECONDS)
 
@@ -447,23 +467,39 @@ class Session:
             raise RemoteTrainingError(
                 f'The training reached its time limit of {settings.REMOTE_TRAINING_MAX_HOURS:g} hours.')
 
-    def _check_pod(self, job):
+    def _stopped_pod(self, job):
+        """How the pod stopped (exited, error, terminated), or None while it runs."""
         try:
             pod = self.client().get_pod(job.pod_id)
         except RunPodError as e:
             logger.warning('Remote training %s: cannot check pod %s: %s', job.pk, job.pod_id, e)
-            return
+            return None
         status = (pod or {}).get('status', 'TERMINATED')
-        if status in ('EXITED', 'ERROR', 'TERMINATED'):
-            current = self._job()
-            if current.run_state == Job.RUN_DONE:
-                return  # it finished and left in the meantime
-            if current.pod_seen_at is None:
-                raise RemoteTrainingError(
-                    f'The GPU pod stopped ({status.lower()}) without ever reaching this server '
-                    f'({settings.REMOTE_TRAINING_SERVER_URL}): check that the pod can reach it.')
-            raise RemoteTrainingError(f'The GPU pod stopped ({status.lower()}) before the '
-                                      'training ended.')
+        return status.lower() if status in ('EXITED', 'ERROR', 'TERMINATED') else None
+
+    def _pod_failed(self, job, how):
+        if job.pod_seen_at is None:
+            raise RemoteTrainingError(
+                f'The GPU pod stopped ({how}) without ever reaching this server '
+                f'({settings.REMOTE_TRAINING_SERVER_URL}): check that the pod can reach it.')
+        raise RemoteTrainingError(f'The GPU pod stopped ({how}) before the training ended '
+                                  'and before its first epoch.')
+
+    def _keep_best(self, job, checkpoint):
+        """The best epoch the pod sent becomes upstream's best checkpoint, as
+        at the end of a fit; False when no epoch sent a checkpoint."""
+        sign = -1 if checkpoint.mode == 'min' else 1
+        best = score = None
+        for event in job.events:
+            files = [name for name in event.get('files') or [] if name in job.files]
+            value = (event.get('metrics') or {}).get(checkpoint.monitor)
+            if files and value is not None and (score is None or sign * value > sign * score):
+                best, score = files[-1], value
+        if best is None:
+            return False
+        checkpoint.best_model_path = os.path.join(checkpoint.dirpath, best)
+        checkpoint.best_model_score = float(score)
+        return True
 
     # ---- the end ---------------------------------------------------------
 
@@ -500,8 +536,17 @@ class Session:
             self._client = RunPod()
         return self._client
 
+    def _say(self, step):
+        """What the training is doing now, for My Tasks; an ended one keeps its reason."""
+        Job.objects.filter(pk=self.job_pk).exclude(status__in=Job.FINAL).update(message=step)
+
     def _job(self):
         return Job.objects.get(pk=self.job_pk)
+
+    def _report(self, text):
+        task_id = Job.objects.filter(pk=self.job_pk).values_list('task_id', flat=True).first()
+        for report in TaskReport.objects.filter(task_id=task_id) if task_id else ():
+            report.append(text)
 
     def _notify(self, message):
         job = Job.objects.select_related('user').filter(pk=self.job_pk).first()

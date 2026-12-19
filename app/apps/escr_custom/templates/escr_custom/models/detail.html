@@ -2,8 +2,8 @@
 {% load i18n escr_ui %}
 {% comment %}
 A model's page (escr_custom.ocrmodels.views.ModelDetail): what it is, its last
-training's curves (the viewer's own), its epoch versions, the documents it was
-used on, the models trained from it and, for its owner, who it is shared with.
+training's curves (the viewer's own), the documents it was used on, the models
+trained from it, for its owner who it is shared with, and last its epoch versions.
 Styles: front/custom/tasks.css, training.css, models.css (and narrow.css for
 the share forms).
 {% endcomment %}
@@ -27,7 +27,7 @@ the share forms).
             {% if card.mine and ocrmodel.training %}
             <form method="post" action="{% url 'model-cancel-training' ocrmodel.pk %}?next={{ request.path|urlencode }}">
                 {% csrf_token %}
-                <button type="submit" class="btn btn-secondary">{% icon "circle-stop" %}{% trans "Cancel training" %}</button>
+                <button type="submit" class="btn btn-secondary" title="{% trans 'It keeps its best model so far; with no epoch yet, it is canceled.' %}">{% icon "circle-stop" %}{% trans "Stop training" %}</button>
             </form>
             {% endif %}
             {% if may_publish %}
@@ -87,30 +87,6 @@ the share forms).
             <a href="{% url 'training-run' training.run.pk %}">{% trans "Full report" %}</a>
         </div>
         {% include "escr_custom/runs/summary.html" %}
-    </section>
-    {% endif %}
-
-    {% if versions %}
-    <section class="escr-tasks-list" aria-labelledby="escr-model-versions-title">
-        <h2 id="escr-model-versions-title">{% trans "Epoch versions" %}</h2>
-        <table class="table escr-tasks-table">
-            <thead>
-                <tr>
-                    <th>{% trans "Epoch" %}</th>
-                    <th class="escr-num">{% trans "Accuracy" %}</th>
-                    <th class="escr-tasks-actions"><span class="sr-only">{% trans "Actions" %}</span></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for version in versions %}
-                <tr>
-                    <td>{% blocktrans with epoch=version.training_epoch %}Epoch {{ epoch }}{% endblocktrans %}</td>
-                    <td class="escr-num">{{ version.accuracy_percent|floatformat:1 }}%</td>
-                    <td class="escr-tasks-actions"><a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ version.file.url }}" download aria-label="{% blocktrans with epoch=version.training_epoch %}Download epoch {{ epoch }}{% endblocktrans %}" title="{% trans 'Download' %}">{% icon "download" %}</a></td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
     </section>
     {% endif %}
 
@@ -181,7 +157,8 @@ the share forms).
                     <td class="escr-tasks-actions">
                         <form method="post" action="{% url 'model-unshare' ocrmodel.pk share.pk %}">
                             {% csrf_token %}
-                            <button type="submit" class="escr-button escr-button--text escr-button--small escr-button--icon-only escr-model-unshare" aria-label="{% blocktrans with name=share.group.name|default:share.user.username %}Stop sharing with {{ name }}{% endblocktrans %}" title="{% trans 'Stop sharing' %}">{% icon "x" %}</button>
+                            {% firstof share.group.name share.user.username as name %}
+                            <button type="submit" class="escr-button escr-button--text escr-button--small escr-button--icon-only escr-model-unshare" aria-label="{% blocktrans %}Stop sharing with {{ name }}{% endblocktrans %}" title="{% trans 'Stop sharing' %}">{% icon "x" %}</button>
                         </form>
                     </td>
                 </tr>
@@ -219,6 +196,30 @@ the share forms).
             </form>
             {% endif %}
         </div>
+    </section>
+    {% endif %}
+
+    {% if versions %}
+    <section class="escr-tasks-list" aria-labelledby="escr-model-versions-title">
+        <h2 id="escr-model-versions-title">{% trans "Epoch versions" %}</h2>
+        <table class="table escr-tasks-table">
+            <thead>
+                <tr>
+                    <th>{% trans "Epoch" %}</th>
+                    <th class="escr-num">{% trans "Accuracy" %}</th>
+                    <th class="escr-tasks-actions"><span class="sr-only">{% trans "Actions" %}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for version in versions %}
+                <tr>
+                    <td>{% blocktrans with epoch=version.training_epoch %}Epoch {{ epoch }}{% endblocktrans %}</td>
+                    <td class="escr-num">{{ version.accuracy_percent|floatformat:1 }}%</td>
+                    <td class="escr-tasks-actions"><a class="escr-button escr-button--text escr-button--small escr-button--icon-only" href="{{ version.file.url }}" download aria-label="{% blocktrans with epoch=version.training_epoch %}Download epoch {{ epoch }}{% endblocktrans %}" title="{% trans 'Download' %}">{% icon "download" %}</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </section>
     {% endif %}
 </div>

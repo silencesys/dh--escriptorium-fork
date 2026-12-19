@@ -90,7 +90,8 @@ class RunView(RunnerView):
                 job.run_state = Job.RUN_RUNNING
                 job.status = Job.RUNNING
                 job.started_at = job.started_at or now
-                job.save(update_fields=['run_state', 'status', 'started_at'])
+                job.message = Job.LOADING
+                job.save(update_fields=['run_state', 'status', 'started_at', 'message'])
                 return JsonResponse({'run': job.run, 'size': job.bundle.get('size'),
                                      'sha256': job.bundle.get('sha256')})
         return JsonResponse({'wait': True})

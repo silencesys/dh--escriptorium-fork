@@ -7,6 +7,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext_noop
 
 
 class RemoteTrainingJob(models.Model):
@@ -38,6 +39,14 @@ class RemoteTrainingJob(models.Model):
     RUN_RUNNING = 'running'
     RUN_DONE = 'done'
     RUN_FAILED = 'failed'
+
+    # what an unfinished training is doing, its message for My Tasks, in order
+    PREPARING = gettext_noop('Preparing the training data on this server.')
+    PACKING = gettext_noop('Packing the training for the GPU.')
+    LOOKING = gettext_noop('Looking for a free GPU on RunPod.')
+    NO_GPU_FREE = gettext_noop('Waiting for a GPU to be free on RunPod.')
+    BOOTING = gettext_noop('Starting the GPU: RunPod is downloading the training image.')
+    LOADING = gettext_noop('Loading the training data on the GPU.')
 
     uid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,

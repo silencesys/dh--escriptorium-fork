@@ -6,7 +6,8 @@ jest.mock("../../../src/api/customTraining", () => ({
         data: {
             available: true,
             device: "cuda",
-            choices: { schedule: [], normalization: [] },
+            choices: { schedule: [], normalization: [], precision: ["32", "bf16-mixed"] },
+            remote: { available: true, precision: "bf16-mixed" },
             limits: { batch_size: 64 },
             defaults: {
                 recognition: { vgsl: { epochs: 50, quit: "early", lag: 10 } },
@@ -16,8 +17,8 @@ jest.mock("../../../src/api/customTraining", () => ({
     })),
 }));
 
-const custom = async (modelType, fields) => {
-    const wrapper = mount(TrainingSettings, { propsData: { modelType } });
+const custom = async (modelType, fields, props = {}) => {
+    const wrapper = mount(TrainingSettings, { propsData: { modelType, ...props } });
     await new Promise((resolve) => setTimeout(resolve));
     await wrapper.setData({ mode: "custom" });
     Object.assign(wrapper.vm.fields, fields);
@@ -79,5 +80,23 @@ describe("TrainingSettings validation collection", () => {
     it("holds out images when there is no other collection", async () => {
         expect(await withCollections("recognizer", { validation: "collection" }, []))
             .toEqual({});
+    });
+});
+
+describe("TrainingSettings precision", () => {
+    it("is chosen for a training on RunPod only", async () => {
+        expect(await custom("recognizer", { precision: "32" }, { onGpu: true }))
+            .toEqual({ precision: "32" });
+        expect(await custom("recognizer", { precision: "32" })).toEqual({});
+    });
+});
+
+describe("TrainingSettings learning rates", () => {
+    it("say how fast they are, and their decimal", async () => {
+        const wrapper = mount(TrainingSettings, { propsData: { modelType: "recognizer" } });
+        expect(wrapper.vm.rateLabel("5e-4")).toBe("5e-4 (0.0005) · medium");
+        expect(wrapper.vm.rateLabel("1e-2")).toBe("0.01 · very fast");
+        expect(wrapper.vm.rateLabel("1e-5")).toBe("1e-5 (0.00001) · very careful");
+        expect(wrapper.vm.rateLabel(undefined)).toBe("");
     });
 });

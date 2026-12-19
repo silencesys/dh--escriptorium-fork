@@ -1,12 +1,13 @@
 """
-Stopping a training from its task page (escr_custom/tasks/views.py, StopTraining).
+Stopping a training from its task page or its model (escr_custom/tasks/views.py,
+stop_training).
 
-A training that runs ends after its current epoch and keeps its best model,
-as when it stops improving: upstream's task then saves it as usual. The
-request travels in the cache, which the web server and the workers share: the
-worker's trainer reads it after each epoch (hooks.py), and so does the
-runner API for a training on RunPod, whose pod then ends its fit
-(remote/views.py, remote/runner.py).
+A training that runs keeps its best model, as when it stops improving:
+upstream's task then saves it as usual. The request travels in the cache,
+which the web server and the workers share. On this server the trainer reads
+it after each epoch (hooks.py), so the training ends after its current one.
+On RunPod the worker reads it as it waits, and ends the training at once with
+the best epoch the pod sent (remote/session.py); its pod is then terminated.
 """
 from django.core.cache import cache
 

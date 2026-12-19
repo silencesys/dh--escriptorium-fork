@@ -1,8 +1,14 @@
+import os
+import tempfile
+from io import StringIO
 from types import SimpleNamespace
 
+from django.core.management import call_command
 from django.test import SimpleTestCase
 from lxml import etree
 
+from core.models import Line, LineTranscription
+from core.tests.factory import CoreFactoryTestCase
 from imports.parsers import PagexmlParser, TranskribusPageXmlParser
 
 PAGE = '''<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2013-07-15">
@@ -38,3 +44,26 @@ class PageImportTestCase(SimpleTestCase):
     def test_words_stand_in_for_a_line_without_text(self):
         self.assertEqual(self.text_of('words-only'), 'only words')
         self.assertEqual(self.text_of('empty-line'), 'words')
+
+
+class PageTextCheckTestCase(CoreFactoryTestCase):
+
+    def test_finds_the_lines_still_holding_their_words(self):
+        part = self.factory.make_part(original_filename='p.jpg')
+        layer = self.factory.make_transcription(document=part.document)
+        for external_id, text in (('corrected', 'stale wordſ'), ('words-only', 'only words')):
+            line = Line.objects.create(document_part=part, external_id=external_id)
+            LineTranscription.objects.create(line=line, transcription=layer, content=text)
+        path = os.path.join(tempfile.mkdtemp(), 'p.xml')
+        with open(path, 'w') as f:
+            f.write(PAGE)
+        out = StringIO()
+        call_command('page_text_check', path, document=part.document.pk, lines=True, stdout=out)
+        self.assertIn('1 of 1 lines whose words differ from the line still hold the words', out.getvalue())
+        self.assertIn('holds: stale wordſ', out.getvalue())
+        self.assertIn('line:  the corrected line', out.getvalue())
+
+        LineTranscription.objects.filter(content='stale wordſ').update(content='the corrected line')
+        out = StringIO()
+        call_command('page_text_check', path, document=part.document.pk, stdout=out)
+        self.assertIn('0 of 1 lines', out.getvalue())

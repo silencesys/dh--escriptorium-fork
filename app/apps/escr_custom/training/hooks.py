@@ -201,8 +201,9 @@ def _wrap_trainer(original):
             kwargs.update(chosen)
             logger.info('Training with options %s', {k: v for k, v in options.items() if v})
         remote = remote_session()
-        if remote and settings.REMOTE_TRAINING_PRECISION:
-            # the rented GPU's precision wins, and the run shows the one used
+        if remote and settings.REMOTE_TRAINING_PRECISION and 'precision' not in (options or {}).get('trainer', {}):
+            # the rented GPU's precision wins over the server's, unless the
+            # training chose one; the run shows the one used
             kwargs['precision'] = settings.REMOTE_TRAINING_PRECISION
         from escr_custom.runs import recorder
         recorder.begin(kwargs, _current['kind'], _current['task_id'], _current['architecture'],

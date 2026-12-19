@@ -59,8 +59,10 @@ class FakeRunPod:
         self.pods = []
         self.refused = []  # requests turned down for want of a free GPU
         self.free_after = 0  # how many requests to turn down first
+        self.bf16 = None  # whether the GPUs asked for had to have bf16
 
-    def gpus(self, cloud, max_price, min_memory, blackwell=True):
+    def gpus(self, cloud, max_price, min_memory, blackwell=True, bf16=False):
+        self.bf16 = bf16
         return [{'id': 'NVIDIA RTX A5000', 'name': 'RTX A5000', 'memory': 24, 'price': 0.27, 'blackwell': False},
                 {'id': 'NVIDIA RTX A4000', 'name': 'RTX A4000', 'memory': 16, 'price': 0.25, 'blackwell': False}]
 
@@ -182,6 +184,15 @@ class HooksTestCase(SimpleTestCase):
         self.assertEqual(trainer[1]['precision'], 'bf16-mixed')
         self.assertEqual(begin.call_args.args[0]['precision'], 'bf16-mixed')
 
+    @override_settings(REMOTE_TRAINING_PRECISION='bf16-mixed')
+    def test_a_training_chooses_its_precision_on_runpod(self):
+        hooks._current['remote'] = FakeSession()
+        hooks._current['options'] = {'config': {}, 'data': {}, 'extra': {}, 'trainer': {'precision': '32'}}
+        self.addCleanup(hooks._current.update, options=None)
+        with mock.patch('escr_custom.runs.recorder.begin'):
+            trainer = tasks.KrakenTrainer(max_epochs=3, precision='16-mixed')
+        self.assertEqual(trainer[1]['precision'], '32')
+
     def test_other_job_type_is_left_alone(self):
         hooks._current['remote'] = FakeSession()
         original = tasks.segmentation_training_classes.__wrapped__(None)
@@ -270,14 +281,18 @@ class PodTestCase(SimpleTestCase):
                    gpu('NVIDIA GeForce RTX 5090', 'RTX 5090', 32, 0.89, 0.69),  # Blackwell
                    gpu('NVIDIA RTX PRO 4500 Blackwell', 'RTX PRO 4500', 32, 0.64, 0.5),
                    gpu('Tesla V100-PCIE-16GB', 'Tesla V100', 16, 0.3, 0.2),
+                   gpu('NVIDIA TITAN RTX', 'TITAN RTX', 24, 0.25, 0.15),  # no bf16
                    gpu('NVIDIA L4', 'L4', 24, 0.39, 0.3, community=False)]
         client = RunPod()
         with mock.patch.object(RunPod, 'gpu_types', return_value=catalog) as gpu_types:
             secure = [g['name'] for g in client.gpus('SECURE', 1, 16, blackwell=False)]
             community = [(g['name'], g['blackwell']) for g in client.gpus('COMMUNITY', 1, 16)]
-        self.assertEqual(secure, ['RTX 2000 Ada', 'RTX A5000', 'L4', 'RTX 4090'])
+        self.assertEqual(secure, ['RTX 2000 Ada', 'TITAN RTX', 'RTX A5000', 'L4', 'RTX 4090'])
+        with mock.patch.object(RunPod, 'gpu_types', return_value=catalog):
+            bf16 = [g['name'] for g in RunPod().gpus('SECURE', 1, 16, blackwell=False, bf16=True)]
+        self.assertEqual(bf16, ['RTX 2000 Ada', 'RTX A5000', 'L4', 'RTX 4090'])
         # the 2000 Ada isn't rented there (no price), nor the L4
-        self.assertEqual(community, [('RTX A5000', False), ('RTX 4090', False),
+        self.assertEqual(community, [('TITAN RTX', False), ('RTX A5000', False), ('RTX 4090', False),
                                      ('RTX PRO 4500', True), ('RTX 5090', True)])
         gpu_types.assert_called_once()
 
@@ -379,7 +394,9 @@ class SessionTestCase(RemoteTestCase):
             """The pod's side, one step per wait of the server."""
             job.refresh_from_db()
             if 'bundle' not in captured:
+                self.assertEqual(job.message, Job.BOOTING)
                 work = self.runner(job, token, 'get', 'run/').json()
+                self.assertEqual(Job.objects.get(pk=job.pk).message, Job.LOADING)
                 self.assertEqual(work['run'], 1)
                 tar = self.runner(job, token, 'get', 'run/1/bundle/')
                 data = b''.join(tar.streaming_content)
@@ -401,9 +418,18 @@ class SessionTestCase(RemoteTestCase):
                 self.runner(job, token, 'post', 'run/1/done/',
                             data={'best': name, 'score': 0.9}, content_type='application/json')
 
+        steps = [Job.objects.get(pk=job.pk).message]
+        write_bundle = Session._write_bundle
+
+        def packing(session, *args):
+            steps.append(Job.objects.get(pk=job.pk).message)
+            return write_bundle(session, *args)
+
         with mock.patch('escr_custom.remote.models.secrets.token_urlsafe', return_value=token), \
-                mock.patch.object(Session, '_sleep', side_effect=pod):
+                mock.patch.object(Session, '_sleep', side_effect=pod), \
+                mock.patch.object(Session, '_write_bundle', packing):
             trainer.fit(ModuleRecipe(dict, {'c': 1}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        self.assertEqual(steps, [Job.PREPARING, Job.PACKING])
 
         # upstream's callbacks saw the epoch; the best checkpoint is where upstream looks
         self.assertEqual(epochs, [(0, 0.9)])
@@ -430,6 +456,12 @@ class SessionTestCase(RemoteTestCase):
         self.assertIsNotNone(job.pod_released_at)
         self.assertEqual(self.runner(job, token, 'get', 'run/').status_code, 403)
         self.assertFalse(os.path.exists(job.work_dir))
+
+    def test_an_ended_training_keeps_its_reason(self):
+        job = Job.objects.create(user=self.user, status=Job.CANCELED, message='Canceled by its user.')
+        Session.begin(job.pk, 'task-1', 'recognition').close(Job.FAILED)
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.message), (Job.CANCELED, 'Canceled by its user.'))
 
     def test_a_failure_on_the_pod_fails_the_training_and_ends_the_pod(self):
         job = Job.objects.create(user=self.user)
@@ -466,6 +498,51 @@ class SessionTestCase(RemoteTestCase):
         self.assertEqual(job.status, Job.CANCELED)
         self.assertEqual(self.runpod.terminated, ['pod1'])
 
+    def epochs_then(self, folder, then, events=2):
+        """A fit whose pod sends its epochs, then `then(job)` happens."""
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        self.addCleanup(session.close, Job.FAILED)
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        checkpoint = self.checkpoint(os.path.join(MEDIA, folder))
+        trainer = RemoteTrainer(session, {'callbacks': [checkpoint]})
+        sent = [{'epoch': epoch, 'metrics': {'val_metric': score}, 'files': [f'checkpoint_epoch={epoch}.ckpt']}
+                for epoch, score in enumerate([0.8, 0.7][:events])]
+
+        def pod(seconds):
+            Job.objects.filter(pk=job.pk).update(status=Job.RUNNING, run_state=Job.RUN_RUNNING, events=sent,
+                                                 files=[name for event in sent for name in event['files']])
+            then(job)
+
+        with mock.patch.object(Session, '_sleep', side_effect=pod):
+            trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        return job, checkpoint
+
+    @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+    def test_a_stop_ends_the_training_at_once_with_its_best_epoch(self):
+        job, checkpoint = self.epochs_then('m8', lambda job: stopping.request('task-1'))
+        self.assertEqual(os.path.basename(checkpoint.best_model_path), 'checkpoint_epoch=0.ckpt')
+        self.assertEqual(checkpoint.best_model_score, 0.8)
+
+    def test_a_pod_gone_after_its_epochs_keeps_the_best(self):
+        report = TaskReport.objects.create(user=self.user, task_id='task-1', label='x', method='m')
+        # it exits once it sent its epochs
+        self.runpod.get_pod = lambda pod_id: {'status': 'EXITED' if Job.objects.get().events else 'RUNNING'}
+        with mock.patch('escr_custom.remote.session.POD_CHECK_SECONDS', -1):
+            job, checkpoint = self.epochs_then('m9', lambda job: None)
+        self.assertEqual(os.path.basename(checkpoint.best_model_path), 'checkpoint_epoch=0.ckpt')
+        report.refresh_from_db()
+        self.assertIn('The GPU pod stopped (exited)', report.messages)
+
+    def test_a_pod_gone_before_its_first_epoch_fails_the_training(self):
+        # it ends once it reached the server, before an epoch
+        self.runpod.get_pod = lambda pod_id: {'status': 'TERMINATED' if Job.objects.get().pod_seen_at else 'RUNNING'}
+        seen = lambda job: Job.objects.filter(pk=job.pk).update(pod_seen_at=timezone.now())  # noqa: E731
+        with mock.patch('escr_custom.remote.session.POD_CHECK_SECONDS', -1), \
+                self.assertRaisesRegex(RemoteTrainingError, 'before its first epoch'):
+            self.epochs_then('m10', seen, events=0)
+        self.assertEqual(Job.objects.get().status, Job.FAILED)
+
     def test_a_pod_that_never_starts_fails_the_training(self):
         job = Job.objects.create(user=self.user)
         session = Session.begin(job.pk, 'task-1', 'recognition')
@@ -496,6 +573,18 @@ class SessionTestCase(RemoteTestCase):
                 trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
         job.refresh_from_db()
         return job
+
+    def test_a_bf16_training_asks_for_gpus_with_bf16(self):
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, 'm11'))],
+                                          'precision': 'bf16-mixed'})
+        fail = lambda seconds: Job.objects.filter(pk=job.pk).update(  # noqa: E731
+            run_state=Job.RUN_FAILED, result={'error': 'stop'})
+        with mock.patch.object(Session, '_sleep', side_effect=fail), self.assertRaises(RemoteTrainingError):
+            trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        self.assertTrue(self.runpod.bf16)
 
     def test_no_free_gpu_tries_the_next_gpu(self):
         job = self.start('m5', refusals=1)

@@ -32,7 +32,7 @@
 /* ---- body: the data, and the panel ---- */
 .escr-model-training .escr-training-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 460px;
+    grid-template-columns: minmax(0, 1fr) 520px;
     gap: 24px;
     flex: 1 1 auto;
     min-height: 0;
@@ -87,10 +87,11 @@
     border-radius: 12px;
     background-color: var(--background1);
 }
-/* one rhythm for the whole panel: 20px around a section, 14px under its
-   heading, 16px between fields, 6px from a label to its field */
+/* one rhythm for the whole panel: 24px around a section, 14px under its
+   heading, 16px between fields, 8px from a label to its field, 12px from a
+   field to the line that describes it */
 .escr-model-training .escr-training-step {
-    padding: 4px 20px 20px;
+    padding: 4px 24px 24px;
 }
 .escr-model-training .escr-training-step + .escr-training-step {
     border-top: 1px solid var(--divider);
@@ -109,8 +110,8 @@
     position: sticky;
     top: 0;
     z-index: 3;
-    margin: 0 -20px 6px;
-    padding: 16px 20px 8px;
+    margin: 0 -24px 6px;
+    padding: 16px 24px 8px;
     background-color: var(--background1);
     color: var(--text1);
     font-size: 15px;
@@ -120,7 +121,7 @@
 
 /* ---- fields in the panel: the compact control scale ---- */
 .escr-model-training .escr-training-panel .escr-field-label {
-    margin: 0 0 6px;
+    margin: 0 0 8px;
     color: var(--text2);
     font-size: 12px;
     font-weight: 600;

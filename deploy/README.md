@@ -248,9 +248,9 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `ESCR_REMOTE_PODS` (`.env`) | 2 | pods running at once, for everyone |
 | `REMOTE_TRAINING_START_MINUTES` | 30 | time to wait for a free GPU, then again for the pod to start (image pull included) |
 | `REMOTE_TRAINING_SILENCE_MINUTES` | 15 | silence from a pod before its training fails |
-| `REMOTE_TRAINING_PRECISION` | (server's) | Lightning's precision on the pod. Leave it empty for VGSL recognition: with `bf16-mixed` its LSTM layers ran 6× slower (398 s an epoch against 68 s, RTX 4000 Ada) |
+| `REMOTE_TRAINING_PRECISION` | (server's) | Lightning's precision on the pod, unless the training chooses 32-bit or bf16 in its settings (GPU group). Leave it empty for VGSL recognition: with `bf16-mixed` its LSTM layers ran 6× slower (398 s an epoch against 68 s, RTX 4000 Ada) |
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
-| `RUNPOD_MAX_GPU_PRICE` | 1 | the most a training's GPU may cost, in USD an hour at RunPod's list price in the cloud tried; the cheapest free GPU is rented. Tesla V100 (no bf16) and AMD GPUs are never rented; Blackwell ones (RTX 50xx, RTX PRO) only with `RUNPOD_IMAGE_CUDA13` |
+| `RUNPOD_MAX_GPU_PRICE` | 1 | the most a training's GPU may cost, in USD an hour at RunPod's list price in the cloud tried; the cheapest free GPU is rented. Tesla (V100, T4) and AMD GPUs are never rented, and a bf16 training gets no GPU older than Ampere; Blackwell ones (RTX 50xx, RTX PRO) only with `RUNPOD_IMAGE_CUDA13` |
 | `RUNPOD_MIN_GPU_MEMORY` | 16 | the least memory of a training's GPU, in GB: with 16 GB large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
 | `RUNPOD_IMAGE` | `ESCR_IMAGE`'s `:pod-<tag>` | the pods' image; must be built with the server's (`deploy/pod`) |

@@ -30,6 +30,7 @@ from .options import (
     ARCHITECTURES,
     NORMALIZATIONS,
     OPTIMIZERS,
+    PRECISIONS,
     RECOGNITION,
     SCHEDULES,
     SEGMENTATION,
@@ -60,6 +61,8 @@ def remote_info(user):
         'max_price': settings.RUNPOD_MAX_GPU_PRICE,
         'min_memory': settings.RUNPOD_MIN_GPU_MEMORY,
         'max_hours': settings.REMOTE_TRAINING_MAX_HOURS,
+        # what a training on RunPod trains at, unless it chooses
+        'precision': settings.REMOTE_TRAINING_PRECISION or settings.KRAKEN_TRAINING_PRECISION,
         'per_user': settings.REMOTE_TRAINING_PER_USER,
         'active': RemoteTrainingJob.objects.filter(user=user)
                                            .exclude(status__in=RemoteTrainingJob.FINAL).count(),
@@ -112,6 +115,7 @@ class TrainingInfoView(APIView):
                 'normalization': NORMALIZATIONS,
                 'architecture': list(ARCHITECTURES),
                 'validation_spread': SPREADS,
+                'precision': PRECISIONS,
             },
             'limits': {'batch_size': max_batch_size()},
             'remote': remote_info(request.user),
@@ -141,7 +145,8 @@ class CollectionTrainingView(APIView):
         # the options first, so nothing is created for a refused request
         options = TrainingOptionsSerializer(
             data=request.data.get('options') or {},
-            context={'job': self.job, 'has_base_model': bool(data.get('model'))},
+            context={'job': self.job, 'has_base_model': bool(data.get('model')),
+                     'on_gpu': request.data.get('target') == 'runpod'},
         )
         if not options.is_valid():
             return Response({'options': options.errors}, status=status.HTTP_400_BAD_REQUEST)

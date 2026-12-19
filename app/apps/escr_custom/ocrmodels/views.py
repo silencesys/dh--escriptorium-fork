@@ -11,21 +11,25 @@ it public or private there, as the admin's checkbox does.
 The list is upstream's view with our template; users of the legacy UI keep
 upstream's table, as our styles only load in the new UI. A model's training
 runs are its trainer's (escr_custom/runs): a user sees the curves of their own.
+Its owner stops its training from its card as from the training's task page.
 """
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import DetailView, View
+from escr_custom.remote.models import RemoteTrainingJob as Job
 from escr_custom.runs.display import run_display
 from escr_custom.runs.models import TrainingRun
-from escr_custom.tasks.views import NewUITemplateMixin
+from escr_custom.tasks.views import NewUITemplateMixin, stop_training
+from escr_custom.training.hooks import TRAINING_TASKS
 
 from core.models import Document, OcrModel, OcrModelDocument
 from core.views import ModelRightDelete, ModelRights, UserModels
-from reporting.models import TaskReport
+from reporting.models import TASK_FINAL_STATES, TaskReport
 
 ROLES = {
     OcrModel.MODEL_JOB_SEGMENT: (_('Segmentation'), 'layers'),
@@ -188,3 +192,27 @@ class ModelPublic(LoginRequiredMixin, View):
         messages.success(request, _('%(name)s is public now.') % {'name': model.name} if model.public
                          else _('%(name)s is private now.') % {'name': model.name})
         return redirect('model-detail', model.pk)
+
+
+class ModelStopTraining(LoginRequiredMixin, View):
+    """Stops the training of its owner's model, as its task page does:
+    upstream's cancel ends the task and loses all its epochs."""
+
+    def post(self, request, pk):
+        model = get_object_or_404(OcrModel.objects.filter(owner=request.user), pk=pk)
+        job = Job.objects.filter(user=request.user, model=model).exclude(status__in=Job.FINAL) \
+            .order_by('-pk').first()
+        reports = TaskReport.objects.filter(user=request.user, method__in=TRAINING_TASKS) \
+            .exclude(workflow_state__in=TASK_FINAL_STATES)
+        if job:
+            report = reports.filter(task_id=job.task_id).first() if job.task_id else None
+        else:
+            report = reports.filter(ocr_model=model).order_by('-pk').first()
+        if job or report:
+            messages.info(request, stop_training(request.user, report, job))
+        else:
+            model.cancel_training(revoke_task=False)  # its flag was left on
+        target = request.GET.get('next')
+        if not url_has_allowed_host_and_scheme(target, {request.get_host()}, request.is_secure()):
+            target = reverse('user-models')
+        return redirect(target)

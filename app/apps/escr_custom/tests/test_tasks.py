@@ -12,10 +12,11 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import resolve, reverse
 from django.utils import timezone
 from escr_custom.remote.models import RemoteTrainingJob as Job
-from escr_custom.tasks.views import DAYS, MyTasks, TaskDetail, nice_axis
+from escr_custom.tasks.views import DAYS, MyTasks, TaskDetail, nice_axis, rental_display
 from escr_custom.templatetags.escr_ui import breadcrumbs, icon, minutes
 from escr_custom.training import stopping
 
+from core.models import OcrModel
 from core.tests.factory import CoreFactoryTestCase
 from reporting import views as upstream
 from reporting.models import TaskReport
@@ -199,13 +200,76 @@ class StopTrainingTestCase(CoreFactoryTestCase):
         self.assertEqual(report.workflow_state, TaskReport.WORKFLOW_STATE_CANCELED)
         self.assertFalse(stopping.requested('task-s'))
 
-    def test_on_runpod_while_its_gpu_starts_it_is_canceled(self):
+    def test_on_runpod_before_its_first_epoch_it_is_canceled(self):
+        for status in (Job.STARTING, Job.RUNNING):
+            report = self.training(ocr_model=self.model())
+            job = Job.objects.create(user=self.user, task_id='task-s', status=status)
+            with mock.patch('reporting.models.app.control.revoke') as revoke:
+                self.stop(report)
+            revoke.assert_called_once_with('task-s', terminate=True)
+            job.refresh_from_db()
+            report.refresh_from_db()
+            self.assertEqual((job.status, report.workflow_state),
+                             (Job.CANCELED, TaskReport.WORKFLOW_STATE_CANCELED))
+            self.assertFalse(report.ocr_model.training)
+            self.assertFalse(stopping.requested('task-s'))
+            job.delete()
+
+    def test_on_runpod_after_an_epoch_it_stops_now(self):
         report = self.training()
-        job = Job.objects.create(user=self.user, task_id='task-s', status=Job.STARTING)
+        job = Job.objects.create(user=self.user, task_id='task-s', status=Job.RUNNING,
+                                 events=[{'epoch': 0, 'metrics': {}, 'files': ['checkpoint_epoch=0.ckpt']}])
         self.stop(report)
+        self.assertTrue(stopping.requested('task-s'))
         job.refresh_from_db()
-        self.assertEqual(job.status, Job.CANCELED)
-        self.assertFalse(stopping.requested('task-s'))
+        self.assertEqual(job.status, Job.RUNNING)  # its worker ends it, with its best epoch
+        report.refresh_from_db()
+        self.assertIn('it ends now', report.messages)
+        page = self.client.get(reverse('report-detail', kwargs={'pk': report.pk}))
+        self.assertContains(page, 'Stopping')
+        self.assertNotContains(page, 'Stopping after this epoch')
+
+    def model(self, **kwargs):
+        return OcrModel.objects.create(name='m', owner=kwargs.pop('owner', self.user), file_size=0,
+                                       job=OcrModel.MODEL_JOB_RECOGNIZE, training=True, **kwargs)
+
+    def stop_model(self, model, next_url='/models/'):
+        return self.client.post(reverse('model-cancel-training', kwargs={'pk': model.pk}) + f'?next={next_url}')
+
+    def test_its_model_stops_it_as_its_task_page(self):
+        model = self.model()
+        self.training(ocr_model=model)
+        self.assertRedirects(self.stop_model(model), '/models/', fetch_redirect_response=False)
+        self.assertTrue(stopping.requested('task-s'))
+        model.refresh_from_db()
+        self.assertTrue(model.training)  # until it saves its best model
+
+    def test_its_model_cancels_it_while_it_waits_its_turn(self):
+        model = self.model()
+        job = Job.objects.create(user=self.user, model=model, status=Job.WAITING, held={'task': 'train'})
+        self.stop_model(model)
+        job.refresh_from_db()
+        model.refresh_from_db()
+        self.assertEqual((job.status, job.held), (Job.CANCELED, {}))
+        self.assertFalse(model.training)
+
+    def test_only_its_owner_stops_a_model_and_only_back_here(self):
+        theirs = self.model(owner=self.factory.make_user())
+        self.assertEqual(self.stop_model(theirs).status_code, 404)
+        theirs.refresh_from_db()
+        self.assertTrue(theirs.training)
+        self.assertRedirects(self.stop_model(self.model(), 'https://evil.example/'),
+                             reverse('user-models'), fetch_redirect_response=False)
+
+    def test_a_training_on_runpod_says_what_it_does_until_its_first_epoch(self):
+        job = Job.objects.create(user=self.user, status=Job.QUEUED, message=Job.PREPARING)
+        self.assertEqual(rental_display(job, timezone.now())['note'], Job.PREPARING)
+        job.status, job.message = Job.RUNNING, Job.LOADING
+        self.assertEqual(rental_display(job, timezone.now())['note'], Job.LOADING)
+        job.events = [{'epoch': 0, 'metrics': {'val_metric': 0.5}}]
+        self.assertEqual(rental_display(job, timezone.now())['note'], '')
+        job.status, job.message = Job.FAILED, 'It broke.'
+        self.assertEqual(rental_display(job, timezone.now())['note'], '')
 
     def test_only_ones_own_running_trainings(self):
         theirs = self.training(user=self.factory.make_user())

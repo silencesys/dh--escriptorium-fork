@@ -19,6 +19,7 @@ from django.db.models.functions import TruncDate
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
+from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from escr_custom.remote import turns
@@ -147,9 +148,11 @@ def rental_display(job, now, report_pk=None):
         'state': {'key': key, 'icon': icon, 'label': label},
         'active': not job.is_final,
         'waiting': job.status == Job.WAITING,
-        # a training waiting for its turn or a free GPU says so
+        # what it is doing until its first epoch (a step of Job's, or why it waits)
         'note': WAITING_NOTE if job.status == Job.WAITING else (
-            job.message if job.status in (Job.QUEUED, Job.STARTING) else ''),
+            gettext(job.message) if job.message and (
+                job.status in (Job.QUEUED, Job.STARTING)
+                or job.status == Job.RUNNING and not progress['epochs']) else ''),
         'gpu': job.gpu,
         'rate': job.pod_cost_per_hour,
         'cost': job.cost(now),
@@ -365,37 +368,49 @@ class TaskDetail(NewUITemplateMixin, ReportDetail):
         return context
 
 
+def stop_training(user, report=None, job=None):
+    """
+    Stops a training of the user's, from its task page or its model. One with
+    nothing to keep yet is canceled: waiting its turn, queued, or on RunPod
+    before its first epoch. One that trains keeps its best model so far: on
+    RunPod it ends at once, on this server after its current epoch
+    (training/stopping.py). Returns what happens, for its user.
+    """
+    if job is None and report and report.task_id:
+        job = Job.objects.filter(user=user, task_id=report.task_id).first()
+    if job:
+        keep = job.status == Job.RUNNING and any(event.get('files') for event in job.events)
+    else:
+        keep = report.workflow_state != TaskReport.WORKFLOW_STATE_QUEUED
+    if keep and report:
+        stopping.request(report.task_id)
+        when = 'now' if job else 'after its current epoch'
+        report.append(f'Stop asked by user {user.username}: it ends {when} and keeps its best model.')
+        if job:
+            return _('The training stops now and keeps its best model so far.')
+        return _('The training ends after its current epoch and keeps its best model.')
+    if job:
+        # its worker sees it within seconds and terminates the pod
+        Job.objects.filter(pk=job.pk).exclude(status__in=Job.FINAL).update(
+            status=Job.CANCELED, message='Canceled by its user.', held={}, finished_at=timezone.now())
+    if report and report.workflow_state not in TASK_FINAL_STATES:
+        report.cancel(user.username)
+    model = report.ocr_model if report and report.ocr_model else job.model if job else None
+    if model:
+        model.cancel_training(revoke_task=False, username=user.username)
+    if job:
+        turns.try_send_next(user.pk)
+    return _('The training is canceled.')
+
+
 class StopTraining(LoginRequiredMixin, View):
-    """
-    Stops a training of the user's, from its task page. One that trains ends
-    after its current epoch and keeps its best model (training/stopping.py).
-    One that has nothing to keep yet is canceled: still queued, or on
-    RunPod while its GPU starts.
-    """
+    """Stops a training of the user's, from its task page (stop_training)."""
 
     def post(self, request, pk):
         report = get_object_or_404(TaskReport.objects.filter(user=request.user), pk=pk)
         if report.method not in TRAINING_TASKS or report.workflow_state in TASK_FINAL_STATES:
             raise Http404
-        job = Job.objects.filter(user=request.user, task_id=report.task_id).first() if report.task_id else None
-        not_training = job and job.status in (Job.QUEUED, Job.STARTING)
-        if report.workflow_state == TaskReport.WORKFLOW_STATE_QUEUED or not_training:
-            if not_training:
-                # its worker sees it within seconds and terminates the pod
-                Job.objects.filter(pk=job.pk, status__in=(Job.QUEUED, Job.STARTING)).update(
-                    status=Job.CANCELED, message='Canceled by its user.', finished_at=timezone.now())
-            if report.workflow_state == TaskReport.WORKFLOW_STATE_QUEUED:
-                report.cancel(request.user.username)
-                if report.ocr_model:
-                    report.ocr_model.cancel_training(revoke_task=False, username=request.user.username)
-                if job:
-                    turns.try_send_next(request.user.pk)
-            messages.info(request, _('The training is canceled.'))
-        else:
-            stopping.request(report.task_id)
-            report.append(f'Stop asked by user {request.user.username}: '
-                          'it ends after its current epoch and keeps its best model.')
-            messages.info(request, _('The training ends after its current epoch and keeps its best model.'))
+        messages.info(request, stop_training(request.user, report))
         return redirect('report-detail', report.pk)
 
 

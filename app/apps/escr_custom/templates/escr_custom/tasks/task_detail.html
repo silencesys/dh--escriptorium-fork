@@ -22,9 +22,9 @@ keeps reporting/taskreport_detail.html). Styles: front/custom/tasks.css.
         <form class="escr-page-actions" method="post" action="{% url 'training-stop' report.pk %}">
             {% csrf_token %}
             {% if stop.asked %}
-            <button type="button" class="btn btn-secondary" disabled>{% icon "loader-circle" %}{% trans "Stopping after this epoch" %}</button>
+            <button type="button" class="btn btn-secondary" disabled>{% icon "loader-circle" %}{% if rental %}{% trans "Stopping" %}{% else %}{% trans "Stopping after this epoch" %}{% endif %}</button>
             {% else %}
-            <button type="submit" class="btn btn-secondary" title="{% trans 'It ends after its current epoch and keeps its best model so far.' %}">{% icon "circle-stop" %}{% trans "Stop training" %}</button>
+            <button type="submit" class="btn btn-secondary" title="{% trans 'It keeps its best model so far; with no epoch yet, it is canceled.' %}">{% icon "circle-stop" %}{% trans "Stop training" %}</button>
             {% endif %}
         </form>
         {% endif %}

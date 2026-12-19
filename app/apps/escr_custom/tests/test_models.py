@@ -110,6 +110,10 @@ class ModelPagesTestCase(CoreFactoryTestCase):
         self.client.post(reverse('model-share', args=[self.model.pk]), {'group': team.pk})
         self.assertEqual(set(self.model.ocr_model_rights.values_list('user', 'group')),
                          {(self.other.pk, None), (None, team.pk)})
+        # the owner's page lists both, each with its own way to stop sharing
+        response = self.client.get(page)
+        self.assertContains(response, 'Stop sharing with Saga team')
+        self.assertContains(response, f'Stop sharing with {self.other.username}')
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(page).status_code, 200)
 
