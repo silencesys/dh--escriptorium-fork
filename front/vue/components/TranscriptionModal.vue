@@ -591,6 +591,7 @@
 <script>
 import { mapActions, mapState } from "vuex";
 import { fitKeyboardOnFocus } from "./VirtualKeyboard/fitKeyboard";
+import { withVirtualKeyboard } from "./VirtualKeyboard/loadKeyboard";
 import {
     ChevronLeft,
     ChevronRight,
@@ -1751,12 +1752,16 @@ export default Vue.extend({
         },
 
         activateVK(input) {
-            if (input.vkOnfocus) {
-                input.onfocus = input.vkOnfocus;
-            } else {
-                enableVirtualKeyboard(input);
-                input.vkOnfocus = input.onfocus;
-            }
+            withVirtualKeyboard(input, () => {
+                if (!this.isVKEnabled) return false;
+                if (input.vkOnfocus) {
+                    input.onfocus = input.vkOnfocus;
+                } else {
+                    window.enableVirtualKeyboard(input);
+                    input.vkOnfocus = input.onfocus;
+                }
+                return true;
+            });
             // new UI: the keyboard spans the input
             if (!this.legacyModeEnabled) fitKeyboardOnFocus(input);
         }

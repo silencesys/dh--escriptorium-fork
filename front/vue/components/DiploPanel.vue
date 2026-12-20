@@ -302,6 +302,7 @@
 <script>
 import { nextTick } from "vue";
 import { fitKeyboardOnFocus } from "./VirtualKeyboard/fitKeyboard";
+import { withVirtualKeyboard } from "./VirtualKeyboard/loadKeyboard";
 import { mapActions, mapMutations, mapState } from "vuex";
 import { Dropdown as VDropdown } from "floating-vue";
 import { Recogito } from "@recogito/recogito-js";
@@ -1399,13 +1400,16 @@ export default {
         activateVK(div) {
             div.contentEditable = "true";
             this.$refs.diplomaticLines.contentEditable = "false";
-            if (div.vkOnfocus) {
-                div.onfocus = div.vkOnfocus;
-            } else {
-                // eslint-disable-next-line no-undef
-                enableVirtualKeyboard(div);
-                div.vkOnfocus = div.onfocus;
-            }
+            withVirtualKeyboard(div, () => {
+                if (!this.isVKEnabled) return false;
+                if (div.vkOnfocus) {
+                    div.onfocus = div.vkOnfocus;
+                } else {
+                    window.enableVirtualKeyboard(div);
+                    div.vkOnfocus = div.onfocus;
+                }
+                return true;
+            });
             // new UI: the keyboard spans the panel's text
             if (!this.legacyModeEnabled) fitKeyboardOnFocus(div, this.$refs.diplomaticLines);
         },
