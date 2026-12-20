@@ -1,0 +1,5 @@
+{% load i18n escr_ui %}
+<form method="post" action="{% url 'model-unshare' ocrmodel.pk share.pk %}">
+    {% csrf_token %}
+    <button type="submit" class="escr-button escr-button--text escr-button--small escr-button--icon-only escr-model-unshare" aria-label="{% blocktrans %}Stop sharing with {{ name }}{% endblocktrans %}" title="{% trans 'Stop sharing' %}">{% icon "x" %}</button>
+</form>

@@ -4,8 +4,8 @@
 A model's page (escr_custom.ocrmodels.views.ModelDetail): what it is, its last
 training's curves (the viewer's own), the documents it was used on, the models
 trained from it, for its owner who it is shared with, and last its epoch versions.
-Styles: front/custom/tasks.css, training.css, models.css (and narrow.css for
-the share forms).
+Styles: front/custom/tasks.css, training.css, models.css (and narrow.css and
+instance.css for the share forms and rows).
 {% endcomment %}
 {% block head_title %}{{ ocrmodel.name }}{% endblock %}
 
@@ -142,59 +142,76 @@ the share forms).
     {% if card.can_share %}
     <section class="escr-tasks-list escr-model-sharing" id="sharing" aria-labelledby="escr-model-sharing-title">
         <h2 id="escr-model-sharing-title">{% trans "Sharing" %}</h2>
-        {% if shares %}
-        <table class="table escr-tasks-table">
-            <thead>
-                <tr>
-                    <th>{% trans "Shared with" %}</th>
-                    <th class="escr-tasks-actions"><span class="sr-only">{% trans "Actions" %}</span></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for share in shares %}
-                <tr>
-                    <td class="escr-model-share">{% if share.group %}{% icon "users" 14 %}{{ share.group.name }}<span class="escr-account-chip">{% trans "Team" %}</span>{% else %}{% icon "user" 14 %}{{ share.user.username }}{% endif %}</td>
-                    <td class="escr-tasks-actions">
-                        <form method="post" action="{% url 'model-unshare' ocrmodel.pk share.pk %}">
-                            {% csrf_token %}
-                            {% firstof share.group.name share.user.username as name %}
-                            <button type="submit" class="escr-button escr-button--text escr-button--small escr-button--icon-only escr-model-unshare" aria-label="{% blocktrans %}Stop sharing with {{ name }}{% endblocktrans %}" title="{% trans 'Stop sharing' %}">{% icon "x" %}</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <p class="escr-model-sharing-empty">{% trans "Only you can use this model." %}</p>
-        {% endif %}
-        <div class="escr-model-share-forms">
-            <form method="post" action="{% url 'model-share' ocrmodel.pk %}" class="escr-account-inline">
-                {% csrf_token %}
-                <div class="escr-field">
-                    <label for="escr-share-user">{% trans "Share with a user" %}</label>
-                    <input id="escr-share-user" name="user" type="text" list="escr-share-collaborators" placeholder="{% trans 'Username' %}" autocomplete="off" required>
-                    <datalist id="escr-share-collaborators">
-                        {% for collaborator in collaborators %}
-                        <option value="{{ collaborator.username }}">{{ collaborator.first_name }} {{ collaborator.last_name }}</option>
-                        {% endfor %}
-                    </datalist>
+        <div class="escr-model-share-grid">
+            <section class="escr-tile" aria-labelledby="escr-share-users-title">
+                <div class="escr-tile-head">
+                    <h3 class="escr-tile-title" id="escr-share-users-title"><span class="escr-tile-icon">{% icon "user" %}</span>{% trans "People" %}</h3>
+                    {% if user_shares %}<span class="escr-tile-aside">{{ user_shares|length }}</span>{% endif %}
                 </div>
-                <button type="submit" class="btn btn-secondary">{% icon "user-plus" %}{% trans "Share" %}</button>
-            </form>
-            {% if share_groups %}
-            <form method="post" action="{% url 'model-share' ocrmodel.pk %}" class="escr-account-inline">
-                {% csrf_token %}
-                <div class="escr-field">
-                    <label for="escr-share-group">{% trans "Share with a team" %}</label>
-                    <select id="escr-share-group" name="group" required>
-                        <option value="">{% trans "Choose a team" %}</option>
-                        {% for group in share_groups %}<option value="{{ group.pk }}">{{ group.name }}</option>{% endfor %}
-                    </select>
+                <form method="post" action="{% url 'model-share' ocrmodel.pk %}" class="escr-account-inline">
+                    {% csrf_token %}
+                    <div class="escr-field">
+                        <label for="escr-share-user">{% trans "Share with a user" %}</label>
+                        <input id="escr-share-user" name="user" type="text" list="escr-share-collaborators" placeholder="{% trans 'Username' %}" autocomplete="off" required>
+                        <datalist id="escr-share-collaborators">
+                            {% for collaborator in collaborators %}
+                            <option value="{{ collaborator.username }}">{{ collaborator.first_name }} {{ collaborator.last_name }}</option>
+                            {% endfor %}
+                        </datalist>
+                    </div>
+                    <button type="submit" class="btn btn-secondary">{% icon "user-plus" %}{% trans "Share" %}</button>
+                </form>
+                {% if user_shares %}
+                <ul class="escr-instance-rows escr-model-share-rows" aria-label="{% trans 'Shared with these users' %}">
+                    {% for share in user_shares %}
+                    <li>
+                        {% icon "user" 14 %}
+                        <span class="escr-instance-row-name">{{ share.user.username }}</span>
+                        {% if share.user.get_full_name %}<span class="escr-instance-row-detail">{{ share.user.get_full_name }}</span>{% endif %}
+                        {% include "escr_custom/models/unshare.html" with name=share.user.username %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p class="escr-account-empty">{% trans "Not shared with anyone yet." %}</p>
+                {% endif %}
+            </section>
+            <section class="escr-tile" aria-labelledby="escr-share-teams-title">
+                <div class="escr-tile-head">
+                    <h3 class="escr-tile-title" id="escr-share-teams-title"><span class="escr-tile-icon">{% icon "users" %}</span>{% trans "Teams" %}</h3>
+                    {% if group_shares %}<span class="escr-tile-aside">{{ group_shares|length }}</span>{% endif %}
                 </div>
-                <button type="submit" class="btn btn-secondary">{% icon "users" %}{% trans "Share" %}</button>
-            </form>
-            {% endif %}
+                {% if share_groups %}
+                <form method="post" action="{% url 'model-share' ocrmodel.pk %}" class="escr-account-inline">
+                    {% csrf_token %}
+                    <div class="escr-field">
+                        <label for="escr-share-group">{% trans "Share with a team" %}</label>
+                        <select id="escr-share-group" name="group" required>
+                            <option value="">{% trans "Choose a team" %}</option>
+                            {% for group in share_groups %}<option value="{{ group.pk }}">{{ group.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-secondary">{% icon "users" %}{% trans "Share" %}</button>
+                </form>
+                {% elif has_teams %}
+                <p class="escr-account-empty">{% trans "Every team you are in has it." %}</p>
+                {% else %}
+                <p class="escr-account-empty">{% url 'profile-team-list' as teams_url %}{% blocktrans %}You are in no team yet: <a href="{{ teams_url }}">create one</a> to share with several people at once.{% endblocktrans %}</p>
+                {% endif %}
+                {% if group_shares %}
+                <ul class="escr-instance-rows escr-model-share-rows" aria-label="{% trans 'Shared with these teams' %}">
+                    {% for share in group_shares %}
+                    <li>
+                        {% icon "users" 14 %}
+                        <span class="escr-instance-row-name">{{ share.group.name }}</span>
+                        {% include "escr_custom/models/unshare.html" with name=share.group.name %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% elif share_groups %}
+                <p class="escr-account-empty">{% trans "Not shared with a team yet." %}</p>
+                {% endif %}
+            </section>
         </div>
     </section>
     {% endif %}

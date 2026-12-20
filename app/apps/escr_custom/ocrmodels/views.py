@@ -136,9 +136,11 @@ class ModelDetail(LoginRequiredMixin, DetailView):
             'children': readable.filter(parent=model).select_related('script'),
         })
         if context['card']['can_share']:
+            shares = model.ocr_model_rights.select_related('user', 'group')
             context.update({
-                'shares': model.ocr_model_rights.select_related('user', 'group')
-                                                .order_by('group__name', 'user__username'),
+                'user_shares': shares.filter(user__isnull=False).order_by('user__username'),
+                'group_shares': shares.filter(group__isnull=False).order_by('group__name'),
+                'has_teams': user.groups.exists(),
                 'share_groups': user.groups.exclude(ocr_model_rights__ocr_model=model).order_by('name'),
                 'collaborators': user.get_collaborators().exclude(ocr_model_rights__ocr_model=model)
                                      .values('username', 'first_name', 'last_name'),

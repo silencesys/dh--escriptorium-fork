@@ -114,8 +114,18 @@ class ModelPagesTestCase(CoreFactoryTestCase):
         response = self.client.get(page)
         self.assertContains(response, 'Stop sharing with Saga team')
         self.assertContains(response, f'Stop sharing with {self.other.username}')
+        # with its only team shared, both cards stay: more people can be added
+        self.assertContains(response, 'id="escr-share-user"')
+        self.assertContains(response, 'Every team you are in has it.')
+        self.assertNotContains(response, 'id="escr-share-group"')
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(page).status_code, 200)
+
+    def test_owner_in_no_team_is_led_to_create_one(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('model-detail', args=[self.model.pk]))
+        self.assertContains(response, 'Not shared with anyone yet.')
+        self.assertContains(response, f'href="{reverse("profile-team-list")}"')
 
     def test_an_unknown_user_is_told_not_shared(self):
         self.client.force_login(self.user)
