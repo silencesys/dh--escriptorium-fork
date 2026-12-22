@@ -49,6 +49,9 @@ describe("AnnoPanel mixin", () => {
                 { component: 1, value: "red" },
             ]);
         });
+    });
+});
+
 describe("textPositionSelector", () => {
     const position = { type: "TextPositionSelector", start: 37, end: 46 };
 

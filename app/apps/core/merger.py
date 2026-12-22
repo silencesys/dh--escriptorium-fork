@@ -102,10 +102,10 @@ def merge_transcriptions(ordered_lines: List[Line]) -> List[Dict[str, Any]]:
 
         # where the text of each line starts in the joined text, for its annotations
         lengths = [utf16_length(content) for content in actual]
-        separator = (utf16_length(joined_content) - sum(lengths)) // max(len(actual) - 1, 1)
+        gap = (utf16_length(joined_content) - sum(lengths)) // max(len(actual) - 1, 1)
         offsets = {}
         for i, lt in enumerate(filter(None, line_transcriptions)):
-            offsets[lt.line_id] = sum(lengths[:i]) + i * max(separator, 0)
+            offsets[lt.line_id] = sum(lengths[:i]) + i * max(gap, 0)
 
         json = dict(transcription=transcription.pk, content=joined_content, offsets=offsets)
         result.append(json)

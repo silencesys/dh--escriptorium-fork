@@ -1261,7 +1261,7 @@ class LineViewSetTestCase(CoreFactoryTestCase):
         # permission check instead of deleting straight off Line.objects
         # +4: transaction, look for text annotations of the deleted lines
         # +4: transaction and lock of the part
-        with self.assertNumQueries(15):
+        with self.assertNumQueries(19):
             resp = self.client.post(uri, {'lines': [self.line.pk]},
                                     content_type='application/json')
         self.assertEqual(Line.objects.count(), 2)
