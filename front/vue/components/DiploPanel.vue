@@ -1122,145 +1122,77 @@ export default {
         },
 
         onPaste(e) {
-            let diplomaticLines=document.querySelector("#diplomatic-lines");
-            let sel = window.getSelection();
-
-            let pastedData;
-            if (e && e.clipboardData && e.clipboardData.getData) {
-                pastedData = e.clipboardData.getData("text/plain");
-
-                var cursor = sel.getRangeAt(0);  // specific position or range
-                // for a range, delete content to clean data and to get resulting
-                // specific cursor position from it:
-                cursor.deleteContents();
-                // if selection is done on several lines, cursor caret be placed between 2 divs
-
-                // after deleting (for an range),
-                // check if resulting cursor is in or off a line div or some errors will occur!:
-                let parentEl = sel.getRangeAt(0).commonAncestorContainer;
-                if (parentEl.nodeType != 1) {
-                    // for several different lines, commonAncestorContainer does not exist
-                    parentEl = parentEl.parentNode;
-                }
-
-                let pasted_data_split = pastedData.split("\n");
-                let refNode = parentEl;
-
-                let textBeforeCursor = "";
-                let textAfterCursor = "";
-
-                // nodes which will be placed before and after the targetnode where text is
-                // pasted (new node or current node)
-                let prevSibling;
-                let nextSibling;
-
-                if(parentEl.id == "diplomatic-lines"){
-                    // if parent node IS the main diplomatic panel div = cursor is offline
-                    // occurs when a selection is made on several lines or all is selected
-
-                    //we create a between node:
-                    refNode = document.createElement("div");
-                    refNode.textContent = "";
-
-                    // paste text on the selection (cursor position or range):
-                    cursor.insertNode(refNode);
-
-                    // set caret position/place the cursor into the new node:
-                    cursor.setStart(refNode,0);
-                    cursor.setEnd(refNode,0);
-
-                    // in this case, contents before and after selection will belong to near
-                    // siblings
-                    if(refNode.previousSibling != null){
-                        prevSibling = refNode.previousSibling;
-                    }
-                    if(refNode.nextSibling != null){
-                        nextSibling = refNode.nextSibling;
-                    }
-                }
-
-                //  get current cursor position within the line div tag
-                let caretPos = cursor.endOffset;
-                //  4   //  nombre de caractères du début jusqu'à la position du curseur
-
-                // store previous and next text in the line to it / for a selection within on line:
-                textBeforeCursor = refNode.textContent.substring(0, caretPos);
-                textAfterCursor = refNode.textContent.substring(
-                    caretPos, refNode.textContent.length
-                );
-
-                // for a selection between several lines, contents before and after will be the
-                // contents of siblings
-                // to avoid create new lines before and after, fusion of sibling contents to the
-                // current node and removing it
-                if(typeof(prevSibling) != "undefined"){
-                    textBeforeCursor = prevSibling.textContent;
-                    prevSibling.parentNode.removeChild(prevSibling);
-                }
-                if(typeof(nextSibling) != "undefined"){
-                    textAfterCursor = nextSibling.textContent;
-                    nextSibling.parentNode.removeChild(nextSibling);
-                }
-                // will set the new cursor position
-                let endPos = 0;
-                // last impacted node for a copy-paste (for several lines)
-                let lastTargetNode = refNode;
-
-                if(pasted_data_split.length == 1){
-                    refNode.textContent = textBeforeCursor + pasted_data_split[0] + textAfterCursor;
-                    endPos = String(textBeforeCursor + pasted_data_split[0]).length;
-                }
-                else{
-                    // store resulting firstLine & lastLine contents regarding cursor position
-                    let firstLine = textBeforeCursor + pasted_data_split[0];
-                    let lastLine = pasted_data_split[pasted_data_split.length -1] + textAfterCursor;
-                    let nextNodesContents = new Array();
-
-                    for(var j=0; j < pasted_data_split.length; j++)
-                    {
-                        var lineContent = pasted_data_split[j];
-                        if(j == 0)
-                            lineContent = firstLine;
-                        if(j == pasted_data_split.length-1)
-                            lineContent = lastLine;
-                        nextNodesContents.push(lineContent);
-                    }
-                    // get length of last pasted line to set new caret position
-                    endPos = String(pasted_data_split[pasted_data_split.length-1]).length;
-
-                    refNode.textContent = nextNodesContents[nextNodesContents.length-1];
-                    lastTargetNode = refNode;
-
-                    nextNodesContents = nextNodesContents.reverse();
-
-                    for(var k=1; k < nextNodesContents.length; k++)
-                    {
-                        //  for any other line, we add a div and set this content
-                        var prevLineDiv = document.createElement("div");
-                        prevLineDiv.textContent = nextNodesContents[k];
-                        // add the new line as a next neighbor of current div:
-                        refNode = diplomaticLines.insertBefore(prevLineDiv, refNode);
-                    }
-                }
-                // set the caret position right after the pasted content:
-
-                if(typeof(lastTargetNode.childNodes[0]) != "undefined")
-                {
-                    let textNode = lastTargetNode.childNodes[0];
-                    cursor.setStart(textNode, endPos);
-                }
-
-            } else {
-                // not sure if this can actually happen in firefox/chrome?!
-                pastedData = "";
-                // so we do nothing; keeping original content
-            }
-
-            // Stop the data from actually being pasted
-            //  without it will paste the native copied text after "content"
+            // the browser must not paste the text a second time
             e.stopPropagation();
             e.preventDefault();
+            const sel = window.getSelection();
+            if (!sel.rangeCount) return;
+            this.insertPastedText(sel, e.clipboardData.getData("text/plain"));
             this.constrainLineNumber();
+        },
+
+        /**
+         * Replace the selection by text with one or more lines. The elements of the lines
+         * are kept, because they contain the highlights of the annotations.
+         */
+        insertPastedText(sel, text) {
+            const cursor = sel.getRangeAt(0);
+            cursor.deleteContents();
+
+            const { startContainer } = cursor;
+            const isText = startContainer.nodeType === Node.TEXT_NODE;
+            let line = (isText ? startContainer.parentNode : startContainer)
+                .closest("#diplomatic-lines > div");
+            if (!line) {
+                // several lines were selected: join the rest of the first and the last one
+                line = document.createElement("div");
+                cursor.insertNode(line);
+                const first = line.previousSibling;
+                const last = line.nextSibling;
+                if (first) {
+                    line.append(...first.childNodes);
+                    first.remove();
+                }
+                cursor.selectNodeContents(line);
+                cursor.collapse(false);
+                if (last) {
+                    line.append(...last.childNodes);
+                    last.remove();
+                }
+            }
+            line.querySelectorAll("br").forEach((br) => br.remove());
+
+            const newLines = text.split("\n");
+            const lastText = newLines.pop();
+            if (newLines.length) {
+                // the text before the cursor moves to the first of the new lines
+                const before = document.createRange();
+                before.setStart(line, 0);
+                before.setEnd(cursor.startContainer, cursor.startOffset);
+                const head = before.extractContents();
+                // a highlight around the cursor was split, the copy needs its annotation, too
+                head.querySelectorAll(".r6o-annotation").forEach((span) => {
+                    if (!span.annotation) {
+                        span.annotation = line.querySelector(
+                            `.r6o-annotation[data-id="${span.dataset.id}"]`
+                        )?.annotation;
+                    }
+                });
+                newLines.forEach((newText, i) => {
+                    const div = document.createElement("div");
+                    if (i === 0) div.append(head);
+                    div.append(newText);
+                    line.before(div);
+                });
+            }
+            let { startContainer: node, startOffset: offset } = cursor;
+            if (node.nodeType !== Node.TEXT_NODE) {
+                node = document.createTextNode("");
+                offset = 0;
+                cursor.insertNode(node);
+            }
+            node.insertData(offset, lastText);
+            sel.collapse(node, offset + lastText.length);
         },
 
         handleCopy(event) {
