@@ -1,4 +1,3 @@
-import { AnnoPanel, BasePanel } from "../../../src/editor/mixins";
 import { AnnoPanel, BasePanel, textPositionSelector } from "../../../src/editor/mixins";
 
 describe("BasePanel mixin", () => {

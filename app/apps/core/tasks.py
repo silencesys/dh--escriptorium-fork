@@ -19,6 +19,7 @@ from dfine.model import DFINESegmentationDataModule, DFINESegmentationModel
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db.models import F, Q
 from django.utils.html import strip_tags
 from django.utils.text import slugify
@@ -227,11 +228,15 @@ def generate_part_thumbnails(instance_pk=None, user_pk=None, **kwargs):
     if not getattr(settings, 'THUMBNAIL_ENABLE', True):
         return
 
+    DocumentPart = apps.get_model('core', 'DocumentPart')
+    if cache.get(DocumentPart.deleted_flag_key(instance_pk)):
+        logger.warning('Trying to generate thumbnails for deleted DocumentPart : %s', instance_pk)
+        return
+
     try:
-        DocumentPart = apps.get_model('core', 'DocumentPart')
         part = DocumentPart.objects.get(pk=instance_pk)
     except DocumentPart.DoesNotExist:
-        logger.warning('Trying to compress non-existent DocumentPart : %d', instance_pk)
+        logger.warning('Trying to generate thumbnails for non-existent DocumentPart : %s', instance_pk)
         return
 
     aliases = {}
@@ -243,6 +248,11 @@ def generate_part_thumbnails(instance_pk=None, user_pk=None, **kwargs):
 
 @shared_task(autoretry_for=(MemoryError,), default_retry_delay=3 * 60)
 def convert(instance_pk=None, user_pk=None, **kwargs):
+    DocumentPart = apps.get_model('core', 'DocumentPart')
+    if cache.get(DocumentPart.deleted_flag_key(instance_pk)):
+        logger.warning('Trying to convert deleted DocumentPart : %s', instance_pk)
+        return
+
     if user_pk:
         try:
             user = User.objects.get(pk=user_pk)
@@ -253,16 +263,20 @@ def convert(instance_pk=None, user_pk=None, **kwargs):
             user = None
 
     try:
-        DocumentPart = apps.get_model('core', 'DocumentPart')
         part = DocumentPart.objects.get(pk=instance_pk)
     except DocumentPart.DoesNotExist:
-        logger.warning('Trying to convert non-existent DocumentPart : %d', instance_pk)
+        logger.warning('Trying to convert non-existent DocumentPart : %s', instance_pk)
         return
     part.convert()
 
 
 @shared_task(autoretry_for=(MemoryError,), default_retry_delay=5 * 60)
 def lossless_compression(instance_pk=None, user_pk=None, **kwargs):
+    DocumentPart = apps.get_model('core', 'DocumentPart')
+    if cache.get(DocumentPart.deleted_flag_key(instance_pk)):
+        logger.warning('Trying to compress deleted DocumentPart : %s', instance_pk)
+        return
+
     if user_pk:
         try:
             user = User.objects.get(pk=user_pk)
@@ -273,10 +287,9 @@ def lossless_compression(instance_pk=None, user_pk=None, **kwargs):
             user = None
 
     try:
-        DocumentPart = apps.get_model('core', 'DocumentPart')
         part = DocumentPart.objects.get(pk=instance_pk)
     except DocumentPart.DoesNotExist:
-        logger.warning('Trying to compress non-existent DocumentPart : %d', instance_pk)
+        logger.warning('Trying to compress non-existent DocumentPart : %s', instance_pk)
         return
     part.compress()
 
