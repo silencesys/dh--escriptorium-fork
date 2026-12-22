@@ -59,7 +59,9 @@ export default Vue.extend({
     },
     methods: {
         getEl() {
-            return this.$parent.$refs.diplomaticLines.querySelector('div[data-line-pk="' + this.line.pk + '"]');
+            return this.$parent.$refs.diplomaticLines.querySelector(
+                'div[data-line-pk="' + this.line.pk + '"]',
+            );
         },
         setElContent(content) {
             let line = this.getEl();

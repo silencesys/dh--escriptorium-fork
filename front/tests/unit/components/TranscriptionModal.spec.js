@@ -119,7 +119,12 @@ describe("TranscriptionModal line image zoom", () => {
         it("keeps panning relative to the current offset", () => {
             const ctx = makeContext({ zoom: { scale: 3, x: -40, y: -10 } });
 
-            methods.onExcerptMouseDown.call(ctx, { button: 0, clientX: 0, clientY: 0, preventDefault: jest.fn() });
+            methods.onExcerptMouseDown.call(ctx, {
+                button: 0,
+                clientX: 0,
+                clientY: 0,
+                preventDefault: jest.fn(),
+            });
             methods.onExcerptMouseMove.call(ctx, { clientX: 5, clientY: 5 });
 
             expect(ctx.zoom).toEqual({ scale: 3, x: -35, y: -5 });
@@ -128,7 +133,12 @@ describe("TranscriptionModal line image zoom", () => {
         it("ignores buttons other than the main one", () => {
             const ctx = makeContext();
 
-            methods.onExcerptMouseDown.call(ctx, { button: 2, clientX: 0, clientY: 0, preventDefault: jest.fn() });
+            methods.onExcerptMouseDown.call(ctx, {
+                button: 2,
+                clientX: 0,
+                clientY: 0,
+                preventDefault: jest.fn(),
+            });
 
             expect(window.addEventListener).not.toHaveBeenCalled();
         });
@@ -138,8 +148,14 @@ describe("TranscriptionModal line image zoom", () => {
 
             methods.onExcerptMouseUp.call(ctx);
 
-            expect(window.removeEventListener).toHaveBeenCalledWith("mousemove", ctx.onExcerptMouseMove);
-            expect(window.removeEventListener).toHaveBeenCalledWith("mouseup", ctx.onExcerptMouseUp);
+            expect(window.removeEventListener).toHaveBeenCalledWith(
+                "mousemove",
+                ctx.onExcerptMouseMove,
+            );
+            expect(window.removeEventListener).toHaveBeenCalledWith(
+                "mouseup",
+                ctx.onExcerptMouseUp,
+            );
         });
     });
 
@@ -163,13 +179,22 @@ describe("TranscriptionModal line image zoom", () => {
 
     describe("zoomTools", () => {
         it("offers the height reset for horizontal text", () => {
-            const labels = computed.zoomTools.call({ mainTextDirection: "ltr" }).map((t) => t.label);
+            const labels = computed.zoomTools
+                .call({ mainTextDirection: "ltr" })
+                .map((t) => t.label);
 
-            expect(labels).toEqual(["Zoom in", "Zoom out", "Reset zoom and position", "Reset image height"]);
+            expect(labels).toEqual([
+                "Zoom in",
+                "Zoom out",
+                "Reset zoom and position",
+                "Reset image height",
+            ]);
         });
 
         it("has no height reset for vertical text, whose box sizes itself", () => {
-            const labels = computed.zoomTools.call({ mainTextDirection: "ttb" }).map((t) => t.label);
+            const labels = computed.zoomTools
+                .call({ mainTextDirection: "ttb" })
+                .map((t) => t.label);
 
             expect(labels).not.toContain("Reset image height");
         });
@@ -187,12 +212,18 @@ describe("TranscriptionModal line image box height", () => {
         });
 
         it("applies the chosen height", () => {
-            expect(computed.boxStyle.call(makeContext({ boxHeight: 150 }))).toEqual({ height: "150px" });
+            expect(computed.boxStyle.call(makeContext({ boxHeight: 150 }))).toEqual({
+                height: "150px",
+            });
         });
 
         it("is ignored in legacy mode and for vertical text", () => {
-            expect(computed.boxStyle.call(makeContext({ boxHeight: 150, legacyModeEnabled: true }))).toEqual({});
-            expect(computed.boxStyle.call(makeContext({ boxHeight: 150, mainTextDirection: "ttb" }))).toEqual({});
+            expect(
+                computed.boxStyle.call(makeContext({ boxHeight: 150, legacyModeEnabled: true })),
+            ).toEqual({});
+            expect(
+                computed.boxStyle.call(makeContext({ boxHeight: 150, mainTextDirection: "ttb" })),
+            ).toEqual({});
         });
     });
 

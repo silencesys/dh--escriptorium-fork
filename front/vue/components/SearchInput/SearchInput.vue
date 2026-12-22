@@ -5,16 +5,16 @@
             :value="value"
             :placeholder="placeholder"
             :disabled="disabled"
+            class="escr-search-input-field"
             @input="handleInput"
             @keyup.enter="onEnter"
-            class="escr-search-input-field"
-        />
+        >
         <button
             v-if="value"
-            @click="handleClear"
             :disabled="disabled"
             class="escr-search-input-clear"
             aria-label="Clear search"
+            @click="handleClear"
         >
             ×
         </button>

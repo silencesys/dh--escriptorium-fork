@@ -1,5 +1,5 @@
 import { createLocalVue, mount } from "@vue/test-utils";
-import Vuex from "vuex";
+import Vuex, { Store } from "vuex";
 
 // hoisted, because the mocks are used by the imports
 function mockPanel(name) {
@@ -25,7 +25,7 @@ describe("TabContent", () => {
         }));
         const localVue = createLocalVue();
         localVue.use(Vuex);
-        const store = new Vuex.Store({
+        const store = new Store({
             state: {
                 document: {
                     editorPanels: ["segmentation", "visualisation", "diplomatic"],

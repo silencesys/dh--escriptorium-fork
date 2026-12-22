@@ -35,6 +35,7 @@
 import CancelModal from "./CancelModal.vue";
 
 export default {
+    name: "DocumentsTasksRow",
     components: {
         CancelModal,
     },
@@ -45,16 +46,18 @@ export default {
         },
         formatStats(rawStats) {
             if (!rawStats) return "/";
-            const allStrings = Object.entries(rawStats).map((stat) => stat[1] !== 0 ? `${stat[1]} ${stat[0].toLowerCase()}` : null)
+            const allStrings = Object.entries(rawStats).map(
+                (stat) => stat[1] !== 0 ? `${stat[1]} ${stat[0].toLowerCase()}` : null,
+            )
             const filteredStrings = allStrings.filter((val) => val)
             return filteredStrings.join(", ")
         },
     },
-    props: [
-        "documentTasks",
-        "timezone",
-        "selectAll"
-    ],
+    props: {
+        documentTasks: { type: Object, required: true },
+        timezone: { type: String, required: true },
+        selectAll: Boolean,
+    },
     data() {
         return {
             selected: false,
@@ -72,11 +75,11 @@ export default {
     watch: {
         selectAll: {
             immediate: true,
-            handler: function(n, o) {
+            handler: function(n, _o) {
                 this.selected = n && this.hasActiveTasks
             },
         },
-        selected: function(n, o) {
+        selected: function(n, _o) {
             if (n) {
                 this.$emit("selected", this.documentTasks, "add")
             } else {
