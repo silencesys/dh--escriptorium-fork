@@ -1214,7 +1214,10 @@ class PartViewSet(DocumentPermissionMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def recalculate_ordering(self, request, document_pk=None, pk=None):
         document_part = self.get_object()
-        document_part.recalculate_ordering()
+        with transaction.atomic():
+            # see LineViewSet.lock_part
+            DocumentPart.objects.select_for_update().get(pk=document_part.pk)
+            document_part.recalculate_ordering()
         serializer = LineOrderSerializer(document_part.lines.all(), many=True)
         return Response({'status': 'done', 'lines': serializer.data}, status=200)
 
@@ -1558,8 +1561,14 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
         serializer = DetailedLineSerializer(qs, many=True)
         return serializer.data
 
+    def lock_part(self):
+        # A line which is deleted by another request before it is saved here would be created again.
+        DocumentPart.objects.select_for_update().get(pk=self.get_authorised_part().pk)
+
     @action(detail=False, methods=['put'])
+    @transaction.atomic
     def bulk_update(self, request, document_pk=None, part_pk=None):
+        self.lock_part()
         lines = request.data.get("lines")
         qs = self.get_queryset().filter(pk__in=[line['pk'] for line in lines])
         serializer = LineSerializer(qs, data=lines, partial=True, many=True)
@@ -1568,7 +1577,9 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
         return Response({'status': 'ok', 'lines': serializer.data}, status=200)
 
     @action(detail=False, methods=['post'])
+    @transaction.atomic
     def bulk_delete(self, request, document_pk=None, part_pk=None):
+        self.lock_part()
         deleted_lines = request.data.get("lines")
         # get_queryset() confines this to the part named in the URL
         qs = self.get_queryset().filter(pk__in=deleted_lines)
@@ -1588,6 +1599,7 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
         if len(original_lines) > MAX_MERGE_SIZE:
             return Response(dict(status='error', error=f"Can't merge more than {MAX_MERGE_SIZE} lines"), status=status.HTTP_400_BAD_REQUEST)
 
+        self.lock_part()
         lines = list(self.get_queryset().filter(pk__in=original_lines))
         if not lines:
             return Response(dict(status='error', error=_("None of the requested lines were found.")), status=status.HTTP_404_NOT_FOUND)
