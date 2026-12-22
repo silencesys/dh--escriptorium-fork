@@ -168,6 +168,12 @@ run eagerly). End-to-end tests: `e2e/run.sh`, see `e2e/README.md`.
   commit.
 - The MR description says what changed, why, how it was tested, and links
   the issue (`Closes #123`).
+- **Every bug fix or UI improvement MR shows the change** in its description:
+  screenshots before and after, or a GIF when it is about an interaction
+  (drag, keyboard, animation). Take the "before" on `develop`, prior to
+  fixing. If nothing is visible in the interface, show the error or output
+  before and after instead. Use test data only (no real user data), and
+  upload the images to the MR: don't commit them.
 - **Always flag what impacts a production instance** in a dedicated section
   of the MR description (e.g. `## Upgrade notes`): database migrations
   (and how long they may take on a large database), new or changed
