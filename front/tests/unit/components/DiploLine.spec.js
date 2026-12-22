@@ -33,4 +33,38 @@ describe("DiploLine", () => {
         await mount(5);
         expect($parent.sortLineElements).toHaveBeenCalled();
     });
+
+    describe("line.currentTrans watcher", () => {
+        const { methods, watch } = DiploLine.options;
+        const update = (n, o) => {
+            const el = document.createElement("div");
+            el.innerHTML = 'a <span class="r6o-annotation">word</span>';
+            watch["line.currentTrans"].call(
+                {
+                    getEl: () => el,
+                    setElContent: methods.setElContent,
+                },
+                n,
+                o,
+            );
+            return el;
+        };
+
+        it("keeps the annotations after an edit", () => {
+            const el = update(
+                { transcription: 1, content: "one word" },
+                { transcription: 1, content: "a word" },
+            );
+            expect(el.textContent).toBe("one word");
+            expect(el.querySelector(".r6o-annotation").textContent).toBe("word");
+        });
+
+        it("removes the annotations of the previous transcription layer", () => {
+            const el = update(
+                { transcription: 2, content: "a word" },
+                { transcription: 1, content: "a word" },
+            );
+            expect(el.innerHTML).toBe("a word");
+        });
+    });
 });

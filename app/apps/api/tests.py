@@ -9,11 +9,16 @@ import tempfile
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import override_settings
+from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+from easy_thumbnails.files import get_thumbnailer
 
 from core.models import (
     AnnotationComponent,
@@ -32,12 +37,13 @@ from core.models import (
     OcrModel,
     Project,
     ProjectTag,
+    Script,
     TextAnnotation,
     TextualWitness,
     Transcription,
     VirtualCollection,
 )
-from core.tests.factory import CoreFactoryTestCase
+from core.tests.factory import CoreFactoryTestCase, CoreFactoryTransactionTestCase
 from reporting.models import Download, TaskGroup, TaskReport
 
 
@@ -681,6 +687,24 @@ class DocumentViewSetTestCase(CoreFactoryTestCase):
         staff = self.factory.make_user(is_staff=True)
         self.check_cancel_all_tasks(staff, mock_revoke, num_queries=15)
 
+    @patch('escriptorium.celery.app.control.revoke')
+    def test_cancel_alignment_resets_the_pages(self, mock_revoke):
+        part = self.factory.make_part(document=self.doc)
+        part.workflow_state = DocumentPart.WORKFLOW_STATE_ALIGNING
+        part.save()
+        report = self.doc.reports.create(
+            user=self.doc.owner, label="Fake report", task_id="11111",
+            method="core.tasks.align", document_part=part)
+        report.start()
+
+        self.client.force_login(self.doc.owner)
+        resp = self.client.post(reverse('api:document-cancel-tasks', kwargs={'pk': self.doc.pk}),
+                                {'task_report': report.pk})
+        self.assertEqual(resp.status_code, 200)
+        mock_revoke.assert_called_once_with("11111", terminate=True)
+        part.refresh_from_db()
+        self.assertEqual(part.workflow_state, DocumentPart.WORKFLOW_STATE_TRANSCRIBING)
+
     def test_task_group(self):
         # make fake reports
         group = TaskGroup.objects.create(created_by=self.doc.owner, document=self.doc)
@@ -924,7 +948,7 @@ class PartViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk})
         # +1: create now authorises the document, which it did not
         # do when the check hung off get_queryset()
-        with self.assertNumQueries(26):
+        with self.assertNumQueries(25):
             img = self.factory.make_image_file()
             resp = self.client.post(uri, {
                 'image': SimpleUploadedFile(
@@ -947,6 +971,39 @@ class PartViewSetTestCase(CoreFactoryTestCase):
             self.assertEqual(resp.status_code, 200, resp.content)
         self.part.refresh_from_db()
         self.assertEqual((self.part.name, self.part.comments), ('renamed', 'a note'))
+
+    def patch_part(self, data):
+        self.client.force_login(self.user)
+        uri = reverse('api:part-detail',
+                      kwargs={'document_pk': self.part.document.pk, 'pk': self.part.pk})
+        return self.client.patch(uri, encode_multipart(BOUNDARY, data), content_type=MULTIPART_CONTENT)
+
+    @patch('core.models.DocumentPart.task')
+    def test_update_image(self, mock_task):
+        content = self.factory.make_image_file().read()
+        resp = self.patch_part({'image': SimpleUploadedFile('new.png', content)})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.image_file_size, len(content))
+        self.assertEqual(self.part.original_filename, 'new.png')
+        self.assertIsNotNone(get_thumbnailer(self.part.image).get_existing_thumbnail(
+            settings.THUMBNAIL_ALIASES['']['card']))
+        mock_task.assert_called_once_with('convert', user_pk=self.user.pk)
+
+    @patch('core.models.DocumentPart.tasks_finished', return_value=False)
+    def test_update_image_while_processing(self, mock_finished):
+        old_image = self.part.image.name
+        resp = self.patch_part({'image': SimpleUploadedFile('new.png', self.factory.make_image_file().read())})
+        self.assertEqual(resp.status_code, 400)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.image.name, old_image)
+
+    def test_image_file_size_is_read_only(self):
+        # it counts for the disk quota
+        size = self.part.image_file_size
+        self.assertEqual(self.patch_part({'image_file_size': 1}).status_code, 200)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.image_file_size, size)
 
     def test_move(self):
         self.client.force_login(self.user)
@@ -1202,7 +1259,9 @@ class LineViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk, 'part_pk': self.part.pk})
         # +1 over the unscoped version: the queryset now runs the document
         # permission check instead of deleting straight off Line.objects
-        with self.assertNumQueries(11):
+        # +4: transaction, look for text annotations of the deleted lines
+        # +4: transaction and lock of the part
+        with self.assertNumQueries(19):
             resp = self.client.post(uri, {'lines': [self.line.pk]},
                                     content_type='application/json')
         self.assertEqual(Line.objects.count(), 2)
@@ -1212,7 +1271,8 @@ class LineViewSetTestCase(CoreFactoryTestCase):
         self.client.force_login(self.user)
         uri = reverse('api:line-bulk-update',
                       kwargs={'document_pk': self.part.document.pk, 'part_pk': self.part.pk})
-        with self.assertNumQueries(23):
+        # +4: transaction and lock of the part
+        with self.assertNumQueries(27):
             resp = self.client.put(uri, {'lines': [
                 {'pk': self.line.pk,
                  'mask': [[60, 40], [60, 50], [90, 50], [90, 40]],
@@ -1273,6 +1333,29 @@ class LineViewSetTestCase(CoreFactoryTestCase):
         self.assertIsNone(Line.objects.filter(pk=self.line.pk).first())
         self.assertIsNone(Line.objects.filter(pk=self.orphan.pk).first())
         self.assertIsNotNone(Line.objects.filter(pk=self.line2.pk).first())
+
+    def test_merge_joins_the_text_of_all_layers(self):
+        self.client.force_login(self.user)
+        document = self.part.document
+        layers = [Transcription.objects.create(document=document, name=name) for name in ('a', 'b', 'empty')]
+        for script, expected in ((None, 'one two'),
+                                 (Script.objects.create(name='spaces', blank_char=' '), 'one two'),
+                                 (Script.objects.create(name='no spaces', blank_char=''), 'onetwo')):
+            with self.subTest(script=script):
+                document.main_script = script
+                document.save()
+                lines = [Line.objects.create(document_part=self.part, baseline=baseline)
+                         for baseline in ([[0, 0], [10, 0]], [[20, 0], [30, 0]])]
+                for layer in layers[:2]:
+                    for line, content in zip(lines, ('one', 'two')):
+                        line.transcriptions.create(transcription=layer, content=content)
+                resp = self.client.post(
+                    reverse('api:line-merge', kwargs={'document_pk': document.pk, 'part_pk': self.part.pk}),
+                    {'lines': [line.pk for line in lines]}, content_type='application/json')
+                self.assertEqual(resp.status_code, 200, resp.content)
+                created = Line.objects.get(pk=resp.json()['lines']['created']['pk'])
+                contents = dict(created.transcriptions.values_list('transcription__name', 'content'))
+                self.assertEqual([contents[layer.name] for layer in layers], [expected, expected, ''])
 
     def test_merge_empty_list_returns_400(self):
         self.client.force_login(self.user)
@@ -1399,7 +1482,8 @@ class LineTranscriptionViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk,
                               'part_pk': self.part.pk,
                               'pk': self.lt.pk})
-        with self.assertNumQueries(14):
+        # +1: look for text annotations in the changed lines
+        with self.assertNumQueries(15):
             resp = self.client.patch(uri, {
                 'content': 'update'
             }, content_type='application/json')
@@ -1475,7 +1559,8 @@ class LineTranscriptionViewSetTestCase(CoreFactoryTestCase):
         # -2: the scoped queryset select_related's line and transcription,
         # which the per-pk LineTranscription.objects lookups did not
         # -1: the part is resolved once and cached on the view
-        with self.assertNumQueries(33):
+        # +2: look for text annotations in each of the two changed lines
+        with self.assertNumQueries(35):
             resp = self.client.put(uri, {'lines': [
                 {'pk': self.lt.pk,
                  'content': 'test1 new',
@@ -2072,6 +2157,22 @@ class PkScopingTestCase(CoreFactoryTestCase):
         self.assertTrue(Line.objects.filter(pk=self.other_line.pk).exists())
         self.assertNotIn(b'other content', resp.content)
 
+    def test_changes_of_lines_wait_for_each_other(self):
+        # otherwise saving a line which was just deleted or merged creates it again
+        for name, method, payload in (
+                ('api:line-bulk-update', 'put', lambda pks: [{'pk': pk, 'mask': None} for pk in pks]),
+                ('api:line-merge', 'post', list),
+                ('api:line-bulk-delete', 'post', list)):
+            with self.subTest(name):
+                pks = [Line.objects.create(document_part=self.mine, baseline=[[0, i], [9, i]]).pk for i in range(2)]
+                with CaptureQueriesContext(connection) as queries:
+                    resp = self.call(name, {'lines': payload(pks)}, method=method)
+                self.assertEqual(resp.status_code, 200, resp.content)
+                queries = [query['sql'] for query in queries]
+                lock = next(i for i, sql in enumerate(queries) if 'FOR UPDATE' in sql)
+                lines = next(i for i, sql in enumerate(queries) if 'FROM "core_line"' in sql)
+                self.assertLess(lock, lines)
+
     def test_line_move_is_scoped_to_the_part(self):
         resp = self.call('api:line-move',
                          {'lines': [{'pk': self.other_line.pk, 'order': 5}]})
@@ -2643,3 +2744,16 @@ class LineTranscriptionContentCleanupTestCase(CoreFactoryTestCase):
         self.assertEqual(cleanup('<em>a</em> <strong>b</strong> <s>c</s> <u>d</u>'),
                          '<em>a</em> <strong>b</strong> <s>c</s> <u>d</u>')
         self.assertEqual(cleanup('<em class="x">a</em> & b'), '<em>a</em> & b')
+
+
+class ExistingTranscriptionTestCase(CoreFactoryTransactionTestCase):
+    # the failed insert would break the transaction of a normal test case
+    def test_create_returns_the_existing_layer(self):
+        doc = self.factory.make_document()
+        layer = self.factory.make_transcription(document=doc, name='layer')
+        self.factory.make_transcription(document=self.factory.make_document(), name='layer')
+        self.client.force_login(doc.owner)
+        resp = self.client.post(reverse('api:transcription-list', kwargs={'document_pk': doc.pk}),
+                                {'name': 'layer'})
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.json()['pk'], layer.pk)

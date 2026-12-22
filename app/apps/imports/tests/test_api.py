@@ -1,5 +1,6 @@
 import os.path
 from io import BytesIO
+from unicodedata import normalize
 from unittest import mock
 from zipfile import ZipFile
 
@@ -572,6 +573,40 @@ class ImportEndpointTestCase(CoreFactoryTestCase):
 
             self.assertEqual(self.doc.metadatas.count(), 4)
             self.assertEqual(self.doc.parts.count(), 4)
+
+    def import_mets_with_umlauts(self, archive_name, encoding='utf-8'):
+        """Import a page whose files are called archive_name in the archive and Ä-Büld in the METS file."""
+        mets = '''<?xml version='1.0' encoding='UTF-8'?>
+            <mets xmlns="http://www.loc.gov/METS/" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <fileSec><fileGrp USE="image"><file ID="image1"><FLocat xlink:href="Ä-Büld.png"/></file></fileGrp></fileSec>
+              <structMap TYPE="physical"><div TYPE="document">
+                <div TYPE="page"><fptr FILEID="image1"/></div>
+              </div></structMap>
+            </mets>'''
+        content = BytesIO()
+        with ZipFile(content, 'w') as archive:
+            archive.writestr('METS.xml', mets)
+            # same length as the encoded name
+            placeholder = 'x' * len(archive_name.encode(encoding))
+            archive.writestr(placeholder, self.factory.make_image_file().read())
+        data = content.getvalue().replace(placeholder.encode(), archive_name.encode(encoding))
+
+        self.client.force_login(self.user)
+        resp = self.client.post(reverse('api:import-list', kwargs={'document_pk': self.doc.pk}), {
+            'mode': 'mets',
+            'mets_type': 'local',
+            'upload_file': SimpleUploadedFile('arch.zip', data)})
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual([part.original_filename for part in self.doc.parts.all()], ['Ä-Büld.png'])
+
+    def test_mets_with_utf8_names_which_are_not_marked(self):
+        self.import_mets_with_umlauts('Ä-Büld.png')
+
+    def test_mets_with_decomposed_names(self):
+        self.import_mets_with_umlauts(normalize('NFD', 'Ä-Büld.png'))
+
+    def test_mets_with_cp437_names(self):
+        self.import_mets_with_umlauts('Ä-Büld.png', encoding='cp437')
 
     def test_mets_uri(self):
         self.client.force_login(self.user)

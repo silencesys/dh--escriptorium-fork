@@ -20,12 +20,12 @@ from celery import chain
 from django.conf import settings
 from django.contrib.auth.models import Group
 from django.contrib.postgres.fields import ArrayField
+from django.core.cache import cache
 from django.core.files.uploadedfile import File
 from django.core.validators import FileExtensionValidator
 from django.db import IntegrityError, models, transaction
-from django.db.models import Avg, JSONField, Prefetch, Q, Sum
-from django.db.models.functions import Coalesce, Length
-from django.db.models.signals import post_save, pre_delete
+from django.db.models import Avg, JSONField, Prefetch, Q
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 from django.forms import ValidationError
 from django.utils.functional import cached_property
@@ -41,7 +41,7 @@ from kraken.containers import BaselineLine, Segmentation
 from kraken.tasks import RecognitionTaskModel, SegmentationTaskModel
 # isort: on
 from kraken.lib.segmentation import calculate_polygonal_environment
-from ordered_model.models import OrderedModel, OrderedModelManager
+from ordered_model.models import OrderedModel, OrderedModelManager, OrderedModelQuerySet
 from PIL import Image
 from shapely import affinity
 from shapely.geometry import LineString, Polygon
@@ -50,6 +50,11 @@ from sklearn import preprocessing
 from sklearn.cluster import DBSCAN
 from solo.models import SingletonModel
 
+from core.annotations import (
+    move_text_annotations,
+    shorten_text_annotations,
+    utf16_length,
+)
 from core.baseline import remove_duplicate_points
 from core.tasks import (
     align,
@@ -336,23 +341,7 @@ class Annotation(CascadeUpdate, models.Model):
             AnnotationTaxonomy.MARKER_TYPE_ITALIC,
         ]:
 
-            start = (
-                LineTranscription.objects.filter(
-                    line__order__lt=self.start_line.order,
-                    line__document_part=self.part,
-                    transcription=self.transcription,
-                ).aggregate(res=Coalesce(Sum(Length("content")), 0))["res"]
-                + self.start_offset
-            )
-            end = (
-                LineTranscription.objects.filter(
-                    line__order__lt=self.end_line.order,
-                    line__document_part=self.part,
-                    transcription=self.transcription
-                ).aggregate(res=Coalesce(Sum(Length("content")), 0))["res"]
-                + self.end_offset
-            )
-
+            start, end = self.get_text_positions()
             selector = {"type": "TextPositionSelector", "start": start, "end": end}
 
         return {
@@ -390,6 +379,27 @@ class TextAnnotation(Annotation):
     )
     end_offset = models.PositiveIntegerField()
     transcription = models.ForeignKey("core.Transcription", on_delete=models.CASCADE)
+
+    def get_text_positions(self):
+        """
+        Start and end in the text of the whole page, as the browser counts them.
+        An offset after the end of its line must not reach into the next line.
+        """
+        contents = LineTranscription.objects.filter(
+            line__document_part=self.part,
+            line__order__lte=max(self.start_line.order, self.end_line.order),
+            transcription=self.transcription,
+        ).order_by("line__order", "line").values_list("line", "content")
+        start = end = None
+        total = 0
+        for line, content in contents:
+            length = utf16_length(content)
+            if line == self.start_line_id:
+                start = total + min(self.start_offset, length)
+            if line == self.end_line_id:
+                end = total + min(self.end_offset, length)
+            total += length
+        return total if start is None else start, total if end is None else end
 
 
 class TextAnnotationComponentValue(models.Model):
@@ -1338,6 +1348,10 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
             self.calculate_progress()
         return instance
 
+    @staticmethod
+    def deleted_flag_key(pk):
+        return f"dpd:{pk}"
+
     def delete(self, *args, **kwargs):
         send_event("document", self.document.pk, "part:delete", {"id": self.pk})
         with transaction.atomic():
@@ -1394,10 +1408,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         return w
 
     def tasks_finished(self):
-        try:
-            return len([t for t in self.workflow if t["status"] != "done"]) == 0
-        except (KeyError, TypeError):
-            return True
+        return not {"pending", "ongoing"}.intersection(self.workflow.values())
 
     def in_queue(self):
         try:
@@ -1714,7 +1725,8 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         chain(*tasks).delay()
 
     def task(self, task_name, commit=True, **kwargs):
-        if not self.tasks_finished():
+        # a new image always has to be converted
+        if task_name != 'convert' and not self.tasks_finished():
             raise AlreadyProcessingException
         tasks = []
 
@@ -1748,6 +1760,7 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
         lines = list(self.lines.filter(baseline__isnull=False))
         to_calc = [line for line in lines if (only and line.pk in only) or (only is None)]
 
+        updated = []
         for line in to_calc:
             context = [line_.baseline for line_ in lines if line_.pk != line.pk]
             if line.block:
@@ -1770,9 +1783,12 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
                     line.mask = approximate_polygon(np.array(mask[0]), 2).tolist()
                 else:
                     line.mask = mask[0]
-                line.save()
+                # the line may have changed or have been deleted in the meantime:
+                # line.save() would undo the change or create the line again
+                if self.lines.filter(pk=line.pk).update(mask=line.mask):
+                    updated.append(line)
 
-        return to_calc
+        return updated
 
     def rotate(self, angle, user=None):
         """
@@ -1810,11 +1826,19 @@ class DocumentPart(ExportModelOperationsMixin("DocumentPart"), CascadeUpdate, Or
             new_center = (rim.width / 2, rim.height / 2)
             offset = (center[0] - new_center[0], center[1] - new_center[1])
 
+            new_name = update_name(self.image.name)
+            # the '_rotNN' suffix can push the name past the field's max_length (#1140)
+            max_length = self._meta.get_field("image").max_length
+            if len(new_name) > max_length:
+                root, ext = os.path.splitext(new_name)
+                suffix = re.search(r"_rot\d+$", root).group(0)
+                root = root[: len(root) - len(suffix)]
+                new_name = root[: max_length - len(suffix) - len(ext)] + suffix + ext
             # Note: self.image.file.name (full path) != self.image.name (relative path)
-            rim.save(update_name(self.image.file.name))
+            rim.save(self.image.storage.path(new_name))
             rim.close()
             # save the updated file name in db
-            self.image = update_name(self.image.name)
+            self.image = new_name
 
         self.save()
 
@@ -2001,7 +2025,15 @@ class Block(ExportModelOperationsMixin("Block"), OrderedModel, CascadeUpdate, mo
         return super().save(*args, **kwargs)
 
 
-class LineManager(OrderedModelManager):
+class LineQuerySet(OrderedModelQuerySet):
+    def delete(self):
+        """Also shortens the text annotations which start or end in these lines."""
+        with transaction.atomic():
+            shorten_text_annotations(self.values_list('pk', flat=True))
+            return super().delete()
+
+
+class LineManager(OrderedModelManager.from_queryset(LineQuerySet)):
     def prefetch_transcription(self, transcription):
         return (self.get_queryset().order_by('order')
                 .prefetch_related(
@@ -2084,6 +2116,12 @@ class Line(CascadeUpdate, OrderedModel):
         self.baseline = remove_duplicate_points(self.baseline)
         return super().save(*args, **kwargs)
 
+    def delete(self, *args, **kwargs):
+        """Also shortens the text annotations which start or end in this line."""
+        with transaction.atomic():
+            shorten_text_annotations([self.pk])
+            return super().delete(*args, **kwargs)
+
 
 class ProtectedObjectException(Exception):
     pass
@@ -2122,6 +2160,16 @@ class Transcription(ExportModelOperationsMixin("Transcription"), models.Model):
             raise ProtectedObjectException
         else:
             super().delete()
+
+
+class LineTranscriptionQuerySet(models.QuerySet):
+    def bulk_update(self, objs, fields, *args, delete_erased_annotations=False, **kwargs):
+        """Also moves the text annotations of the lines whose content has changed."""
+        objs = tuple(objs)
+        updated = super().bulk_update(objs, fields, *args, **kwargs)
+        if 'content' in fields:
+            move_text_annotations(objs, delete_erased=delete_erased_annotations)
+        return updated
 
 
 class LineTranscription(
@@ -2177,8 +2225,37 @@ class LineTranscription(
     version_ignore_fields = ("line", "transcription")
     cascade_to = 'line'
 
+    objects = LineTranscriptionQuerySet.as_manager()
+
+    # the content in the database, needed to move the text annotations when it changes
+    _saved_content = None
+
     class Meta:
         unique_together = ["line", "transcription"]
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        if 'content' in field_names:
+            instance._saved_content = instance.content
+        return instance
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+        if fields is None or 'content' in fields:
+            self._saved_content = self.content
+
+    def save(self, *args, delete_erased_annotations=False, keep_annotations=(), **kwargs):
+        """
+        Also moves the text annotations of the line if its content has changed.
+        Those whose text was erased are only deleted with `delete_erased_annotations`,
+        which is meant for the edit of a user. `keep_annotations` are left alone.
+        """
+        super().save(*args, **kwargs)
+        update_fields = kwargs.get('update_fields')
+        if update_fields is None or 'content' in update_fields:
+            move_text_annotations([self], delete_erased=delete_erased_annotations,
+                                  keep=keep_annotations)
 
     @property
     def text(self):
@@ -2463,14 +2540,30 @@ def delete_thumbnails(sender, instance, using, **kwargs):
     thumbnailer.delete()
 
 
+@receiver(post_delete, sender=DocumentPart, dispatch_uid="part_deleted_flag_signal")
+def flag_deleted_part(sender, instance, **kwargs):
+    # Lets tasks which are still queued for this part return without a query.
+    # A signal, so that cascades and queryset deletes are flagged as well.
+    key = DocumentPart.deleted_flag_key(instance.pk)
+    transaction.on_commit(lambda: cache.set(key, True, 86400))
+
+
+@receiver(post_save, sender=DocumentPart, dispatch_uid="part_deleted_flag_reset_signal")
+def unflag_created_part(sender, instance, created, **kwargs):
+    # The flag outlives the database (recreated or restored), so a new part
+    # must not inherit the flag of a former part with the same pk.
+    if created:
+        cache.delete(DocumentPart.deleted_flag_key(instance.pk))
+
+
 class InstanceSettings(SingletonModel):
     page_batch_segmentation = models.IntegerField(
         default=1,
-        help_text="Pages per segmentation task"
+        help_text=_("Pages per segmentation task")
     )
     page_batch_recognition = models.IntegerField(
         default=1,
-        help_text="Pages per transcription task"
+        help_text=_("Pages per transcription task")
     )
     default_user_permissions = models.ManyToManyField(
         "auth.Permission",
@@ -2480,8 +2573,8 @@ class InstanceSettings(SingletonModel):
     )
 
     class Meta:
-        verbose_name = "Instance setting"
-        verbose_name_plural = "Instance settings"
+        verbose_name = _("Instance setting")
+        verbose_name_plural = _("Instance settings")
 
     def __str__(self):
         return "Instance settings"

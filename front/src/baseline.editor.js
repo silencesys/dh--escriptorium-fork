@@ -843,6 +843,20 @@ export class Segmenter {
         this.empty();
     }
 
+    /**
+     * Call when the editor is closed: paper.js has only one global view, so
+     * a closed editor must not react on events anymore.
+     */
+    destroy() {
+        this.destroyed = true;
+        this.globalEvents.abort();
+        this.events.remove();
+        if (this.loaded) {
+            this.tool.remove();
+            this.regionsLayer.project.remove();
+        }
+    }
+
     deleteSelection() {
         this.trigger("baseline-editor:delete", {
             lines: this.selection.lines.map((l) => l.get()),
@@ -1048,6 +1062,10 @@ export class Segmenter {
         this.bindGlobalEvents();
     }
     bindGlobalEvents() {
+        // used by destroy() to remove the listeners
+        this.globalEvents = new AbortController();
+        const { signal } = this.globalEvents;
+
         document.addEventListener(
             "keydown",
             function (event) {
@@ -1202,6 +1220,7 @@ export class Segmenter {
                 //         }
                 //     }
             }.bind(this),
+            { signal },
         );
 
         document.addEventListener(
@@ -1237,6 +1256,7 @@ export class Segmenter {
                     this.purgeSelection();
                 }
             }.bind(this),
+            { signal },
         );
 
         if (this.newUiEnabled) {
@@ -1258,11 +1278,13 @@ export class Segmenter {
                         }
                     }
                 }).bind(this),
+                { signal },
             );
         }
     }
 
     init() {
+        if (this.destroyed) return;
         paper.settings.handleSize = 10;
         paper.settings.hitTolerance = 0; // Note: doesn't work?
         paper.install(window);
@@ -2060,6 +2082,7 @@ export class Segmenter {
         /*
            Call when either the available space or the source image size changed.
          */
+        if (this.destroyed) return;
         if (this.img.naturalWidth === 0) {
             console.warn("segmenter.refresh called with an empty image");
             return;
@@ -2068,6 +2091,8 @@ export class Segmenter {
         var bounds = this.img.getBoundingClientRect();
         var boundsWidth = parseInt(bounds.width);
         var boundsHeight = parseInt(bounds.height);
+        // the panel is hidden, it is refreshed when it is shown again
+        if (!boundsWidth || !boundsHeight) return;
 
         if (paper.view) {
             var imgRatio = boundsWidth / this.img.naturalWidth;
@@ -2825,44 +2850,33 @@ export class Segmenter {
     }
 
     splitRegionsByPath(path) {
-        this.regions.forEach(
-            function (region) {
-                // locked regions are not considered by the cut tool
-                if (region.locked) return;
-                let intersections = region.polygonPath.getIntersections(path);
-                if (intersections.length == 2) {
-                    // remove everything in the selection rectangle
-                    let newPath = region.polygonPath.subtract(path, {
-                        insert: true,
-                    });
-                    region.polygonPath.removeSegments();
-                    newPath.segments.forEach((s) => region.polygonPath.add(s));
-                    newPath.remove();
-                } else if (intersections.length > 2) {
-                    let compound = region.polygonPath.subtract(path, {
-                        insert: true,
-                    });
-                    region.polygonPath.removeSegments();
-                    compound.children[0].segments.forEach((s) =>
-                        region.polygonPath.add(s),
-                    );
-                    for (let i = 1; i < compound.children.length; i++) {
-                        let newRegion = this.createRegion(
-                            null,
-                            compound.children[i].segments,
-                            region.type,
-                            null,
-                            false,
-                        );
-                        newRegion.updateDataFromCanvas();
-                        compound.children[i].remove();
-                    }
-                    compound.remove();
-                }
-                region.refresh();
-                region.updateDataFromCanvas();
-            }.bind(this),
-        );
+        this.regions.forEach((region) => {
+            // locked regions are not considered by the cut tool
+            if (region.locked) return;
+            if (region.polygonPath.getIntersections(path).length < 2) return;
+
+            // remove everything in the selection rectangle;
+            // the result only has children if there are several pieces left
+            const result = region.polygonPath.subtract(path, { insert: false });
+            const [first, ...others] = (result.children || [result])
+                .filter((piece) => piece.segments.length)
+                .map((piece) => piece.segments.slice());
+            if (!first) return;
+
+            region.polygonPath.removeSegments();
+            region.polygonPath.addSegments(first);
+            others.forEach((segments) =>
+                this.createRegion(
+                    null,
+                    segments,
+                    region.type,
+                    null,
+                    false,
+                ).updateDataFromCanvas(),
+            );
+            region.refresh();
+            region.updateDataFromCanvas();
+        });
     }
 
     splitLinesByPath(path) {
