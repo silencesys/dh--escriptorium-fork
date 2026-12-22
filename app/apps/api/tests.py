@@ -924,7 +924,7 @@ class PartViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk})
         # +1: create now authorises the document, which it did not
         # do when the check hung off get_queryset()
-        with self.assertNumQueries(26):
+        with self.assertNumQueries(25):
             img = self.factory.make_image_file()
             resp = self.client.post(uri, {
                 'image': SimpleUploadedFile(

@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
-from core.models import Document, DocumentPart
+from core.forms import SegmentForm
+from core.models import AlreadyProcessingException, Document, DocumentPart
 from core.tasks import align
 from core.tests.factory import CoreFactoryTestCase
 from reporting.models import TaskReport
@@ -62,3 +63,43 @@ class WorkflowStatusTestCase(CoreFactoryTestCase):
         self.assertEqual(report.workflow_state, ERROR)
         self.assertIn('passim failed', report.messages)
         self.assertEqual(self.part.workflow['align'], 'error')
+
+    def test_tasks_finished(self):
+        self.assertTrue(self.part.tasks_finished())
+        for state, finished in ((QUEUED, False), (STARTED, False),
+                                # a failed task must not block the page for good
+                                (ERROR, True), (CANCELED, True), (DONE, True)):
+            with self.subTest(state=state):
+                self.part.reports.all().delete()
+                self.make_report(state)
+                self.assertEqual(self.part.tasks_finished(), finished)
+                self.assertEqual(self.part.document.tasks_finished(), finished)
+
+    def test_busy_page_refuses_a_task(self):
+        self.make_report(STARTED)
+        for task in ('segment', 'transcribe'):
+            with self.subTest(task=task), self.assertRaises(AlreadyProcessingException):
+                self.part.task(task, commit=False)
+
+    def test_busy_page_converts_a_new_image(self):
+        self.make_report(STARTED)
+        self.assertEqual(len(self.part.task('convert', commit=False)), 1)
+
+    def test_busy_document_refuses_an_alignment(self):
+        self.make_report(STARTED)
+        with patch('core.models.align') as align_mock:
+            with self.assertRaises(AlreadyProcessingException):
+                self.part.document.queue_alignment([self.part])
+        align_mock.delay.assert_not_called()
+
+    def test_busy_page_queues_nothing_for_the_others(self):
+        document = self.part.document
+        other = self.factory.make_part(document=document)
+        self.make_report(STARTED)
+        form = SegmentForm(document, document.owner, {
+            'parts': [other.pk, self.part.pk], 'segmentation_steps': 'both'})
+        self.assertTrue(form.is_valid(), form.errors)
+        with patch.object(DocumentPart, 'chain_tasks') as chain_mock:
+            with self.assertRaises(AlreadyProcessingException):
+                form.process()
+        chain_mock.assert_not_called()
