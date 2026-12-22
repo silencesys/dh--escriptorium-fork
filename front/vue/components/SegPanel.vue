@@ -690,12 +690,7 @@ export default Vue.extend({
 
                 // simulates wheelzoom for canvas
                 var zoom = this.$parent.zoom;
-                zoom.events.addEventListener(
-                    "wheelzoom.updated",
-                    function (e) {
-                        this.updateZoom(e.detail);
-                    }.bind(this)
-                );
+                zoom.events.addEventListener("wheelzoom.updated", this.onZoomUpdated);
                 this.updateZoom(zoom);
 
                 this.segmenter.events.addEventListener(
@@ -796,15 +791,12 @@ export default Vue.extend({
             }.bind(this)
         );
 
-        document.addEventListener(
-            "keyup",
-            function (ev) {
-                if (!this.blockShortcuts && ev.ctrlKey) {
-                    if (ev.key.toLowerCase() == "z") this.undo();
-                    if (ev.key.toLowerCase() == "y") this.redo();
-                }
-            }.bind(this)
-        );
+        document.addEventListener("keyup", this.onKeyUp);
+    },
+    beforeDestroy() {
+        document.removeEventListener("keyup", this.onKeyUp);
+        this.$parent.zoom.events.removeEventListener("wheelzoom.updated", this.onZoomUpdated);
+        this.segmenter?.destroy();
     },
     methods: {
         ...mapActions("globalTools", ["setActiveTool", "toggleTool"]),
@@ -909,6 +901,15 @@ export default Vue.extend({
                     }
                 }.bind(this)
             );
+        },
+        onKeyUp(ev) {
+            if (!this.blockShortcuts && ev.ctrlKey) {
+                if (ev.key.toLowerCase() == "z") this.undo();
+                if (ev.key.toLowerCase() == "y") this.redo();
+            }
+        },
+        onZoomUpdated(ev) {
+            this.updateZoom(ev.detail);
         },
         updateZoom(zoom) {
             // might not be mounted yet
