@@ -116,6 +116,17 @@ class TaskReport(models.Model):
         self.append(message)
         self.save()
 
+    def task_lost(self, message):
+        """
+        The process of the task was killed, so nothing was cleaned up: mark the
+        report as crashed and release the page or the model.
+        """
+        self.error(message)
+        if self.document_part:
+            self.document_part.recover()
+        if self.ocr_model and 'train' in self.method:
+            self.ocr_model.cancel_training(revoke_task=False)
+
     def end(self, extra_links=None):
         self.workflow_state = self.WORKFLOW_STATE_DONE
         self.done_at = datetime.now(timezone.utc)
@@ -145,13 +156,6 @@ class TaskReport(models.Model):
         task_duration = (self.done_at - self.started_at).total_seconds()
         self.gpu_cost = (task_duration * settings.GPU_COST) / 60
         self.save()
-
-    def check_process_running(self):
-        # Should only returns True if the actual process is still running.
-        try:
-            return app.AsyncResult(self.task_id).state == 'STARTED'
-        except AttributeError:
-            return False
 
 
 TASK_FINAL_STATES = [TaskReport.WORKFLOW_STATE_ERROR, TaskReport.WORKFLOW_STATE_DONE, TaskReport.WORKFLOW_STATE_CANCELED]
