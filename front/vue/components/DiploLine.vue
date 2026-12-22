@@ -2,6 +2,7 @@
 
 <script>
 import { LineBase } from "../../src/editor/mixins.js";
+import { setLineText } from "../../src/editor/lineText.js";
 
 export default Vue.extend({
     mixins: [LineBase],
@@ -31,6 +32,10 @@ export default Vue.extend({
         },
         "line.currentTrans": function(n, o) {
             if (n!=undefined) {
+                // the annotations belong to the previous transcription layer
+                if (o && o.transcription !== n.transcription && this.getEl()) {
+                    this.getEl().textContent = "";
+                }
                 this.setElContent(n.content);
             }
         }
@@ -58,7 +63,9 @@ export default Vue.extend({
         },
         setElContent(content) {
             let line = this.getEl();
-            if (line) line.textContent = content;
+            if (line && setLineText(line, content)) {
+                this.$nextTick(() => this.$parent.recalculateAnnotationSelectors());
+            }
         },
         getRegion() {
             return this.$store.state.regions.all.findIndex((r) => r.pk == this.line.region);
