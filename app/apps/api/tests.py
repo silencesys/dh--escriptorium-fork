@@ -1477,7 +1477,8 @@ class LineTranscriptionViewSetTestCase(CoreFactoryTestCase):
                       kwargs={'document_pk': self.part.document.pk,
                               'part_pk': self.part.pk,
                               'pk': self.lt.pk})
-        with self.assertNumQueries(14):
+        # +1: look for text annotations in the changed lines
+        with self.assertNumQueries(15):
             resp = self.client.patch(uri, {
                 'content': 'update'
             }, content_type='application/json')
@@ -1553,7 +1554,8 @@ class LineTranscriptionViewSetTestCase(CoreFactoryTestCase):
         # -2: the scoped queryset select_related's line and transcription,
         # which the per-pk LineTranscription.objects lookups did not
         # -1: the part is resolved once and cached on the view
-        with self.assertNumQueries(33):
+        # +2: look for text annotations in each of the two changed lines
+        with self.assertNumQueries(35):
             resp = self.client.put(uri, {'lines': [
                 {'pk': self.lt.pk,
                  'content': 'test1 new',

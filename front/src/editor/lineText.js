@@ -1,5 +1,15 @@
 import { diffChars } from "diff";
 
+// Inserts text at the start or the end of a text node. Like on the server, text added
+// at the edge of an annotation does not belong to it.
+function insertAtEdge(el, node, atEnd, text) {
+    const sibling = atEnd ? "nextSibling" : "previousSibling";
+    let edge = node;
+    while (edge.parentNode !== el && !edge[sibling]) edge = edge.parentNode;
+    if (edge === node) node.insertData(atEnd ? node.length : 0, text);
+    else edge[atEnd ? "after" : "before"](text);
+}
+
 // replaces `count` characters at `offset` without touching the elements around the text
 function replaceChars(el, offset, count, text) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -10,6 +20,10 @@ function replaceChars(el, offset, count, text) {
         if (offset > length || (count && offset === length)) {
             offset -= length;
             continue;
+        }
+        if (!count && (offset === 0 || offset === length)) {
+            insertAtEdge(el, node, offset > 0, text);
+            return;
         }
         const removed = Math.min(count, length - offset);
         node.replaceData(offset, removed, text);
@@ -22,15 +36,14 @@ function replaceChars(el, offset, count, text) {
 
 /**
  * Set the text of a line, but keep the highlights of its annotations: only the
- * characters which differ are changed. Returns true if the line has (or had) annotations
- * and its text has changed, so that their positions need an update.
+ * characters which differ are changed.
  */
 export function setLineText(el, content) {
     const current = el.textContent;
-    if (current === content) return false;
+    if (current === content) return;
     if (!el.querySelector(".r6o-annotation")) {
         el.textContent = content;
-        return false;
+        return;
     }
     const parts = diffChars(current, content);
     let offset = 0;
@@ -49,5 +62,4 @@ export function setLineText(el, content) {
     el.querySelectorAll(".r6o-annotation").forEach((span) => {
         if (!span.textContent) span.remove();
     });
-    return true;
 }

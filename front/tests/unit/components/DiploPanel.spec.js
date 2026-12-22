@@ -15,7 +15,9 @@ describe("DiploPanel text annotations", () => {
         document.body.innerHTML = '<span class="r6o-annotation" data-id="1">a</span>';
         const ctx = {
             $refs: { saveNotif: document.createElement("div") },
+            updatedLines: [],
             addToList: jest.fn(),
+            removeEmptyHighlights: jest.fn(),
             bulkUpdate: () => Promise.resolve(0),
             bulkCreate: jest.fn(),
             // 1 is still there, 2 was erased, 3 could not be highlighted
@@ -58,9 +60,83 @@ describe("DiploPanel text annotations", () => {
             $refs: { contentContainer: document.body.firstChild },
             anno: { getAnnotations: () => [anno] },
             getAPITextAnnotationBody: (_anno, { start, end }) => ({ start, end }),
+            shownAnnotations: new Set([1]),
+        };
+        expect(methods.recalculateAnnotationSelectors.call(ctx)).toEqual([
+            { id: 1, start: 0, end: 13 },
+        ]);
+    });
+
+    it("saves the new positions even if the page was changed before the response", async () => {
+        let respond;
+        let moved = [{ id: 1, part: 3 }];
+        const ctx = {
+            $refs: { saveNotif: document.createElement("div") },
+            updatedLines: [{ pk: 1 }],
+            addToList: jest.fn(),
+            removeEmptyHighlights: jest.fn(),
+            recalculateAnnotationSelectors: () => moved,
+            bulkUpdate: () => new Promise((resolve) => (respond = resolve)),
+            bulkCreate: jest.fn(),
+            allTextAnnotations: [],
             updateTextAnnotation: jest.fn(),
         };
-        methods.recalculateAnnotationSelectors.call(ctx);
-        expect(ctx.updateTextAnnotation).toHaveBeenCalledWith({ id: 1, start: 0, end: 13 });
+        methods.save.call(ctx);
+        moved = []; // the next page has no annotations
+        expect(ctx.updateTextAnnotation).not.toHaveBeenCalled();
+        respond(true);
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(ctx.updateTextAnnotation.mock.calls[0][0]).toEqual({ id: 1, part: 3 });
+    });
+
+    it("does not save the new positions if the text could not be saved", async () => {
+        const ctx = {
+            $refs: { saveNotif: document.createElement("div") },
+            updatedLines: [{ pk: 1 }],
+            addToList: jest.fn(),
+            removeEmptyHighlights: jest.fn(),
+            recalculateAnnotationSelectors: () => [{ id: 1 }],
+            bulkUpdate: methods.bulkUpdate,
+            bulkCreate: jest.fn(),
+            allTextAnnotations: [],
+            updateTextAnnotation: jest.fn(),
+            shownAnnotations: new Set([1]),
+            $store: { dispatch: jest.fn().mockResolvedValue(false) },
+        };
+        methods.save.call(ctx);
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(ctx.$store.dispatch).toHaveBeenCalledWith("transcriptions/bulkUpdate", {
+            lines: [{ pk: 1 }],
+            keepAnnotations: [1],
+        });
+        expect(ctx.updateTextAnnotation).not.toHaveBeenCalled();
+    });
+
+    it("saves, then reloads the annotations after an edit in the line dialog", async () => {
+        let afterAction;
+        const calls = [];
+        const ctx = {
+            $store: { subscribeAction: ({ after }) => (afterAction = after) },
+            save: async () => calls.push("save"),
+            loadAnnotations: async () => calls.push("load"),
+            reloadAnnotations: () => methods.reloadAnnotations.call(ctx),
+        };
+        DiploPanel.created.call(ctx);
+        afterAction({ type: "lines/bulkUpdate" });
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(calls).toEqual([]);
+        afterAction({ type: "transcriptions/updateContent" });
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(calls).toEqual(["save", "load"]);
+    });
+
+    it("removes the empty highlight at the end of the previous line", () => {
+        const contentContainer = document.createElement("div");
+        contentContainer.innerHTML =
+            '<div>one<span class="r6o-annotation" data-id="1"></span></div>' +
+            '<div><span class="r6o-annotation" data-id="1">two</span></div>';
+        methods.removeEmptyHighlights.call({ $refs: { contentContainer } });
+        expect(contentContainer.querySelectorAll(".r6o-annotation")).toHaveLength(1);
+        expect(contentContainer.textContent).toBe("onetwo");
     });
 });

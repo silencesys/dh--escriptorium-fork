@@ -465,6 +465,12 @@ export default {
         this.debouncedSave = debounce(function() {
             this.save();
         }.bind(this), 10000);
+        this.unsubscribeActions = this.$store.subscribeAction({
+            after: ({ type }) => {
+                // an edit in the line dialog
+                if (type === "transcriptions/updateContent") this.reloadAnnotations();
+            },
+        });
     },
 
     mounted() {
@@ -504,6 +510,7 @@ export default {
     },
 
     beforeDestroy() {
+        this.unsubscribeActions();
         window.removeEventListener("resize", this.recalculatePanelHeight);
         if (this.$refs.diplomaticLines) {
             this.$refs.diplomaticLines.removeEventListener("copy", this.handleCopy);
@@ -604,6 +611,7 @@ export default {
                     this.anno.addAnnotation(data);
                 }
             }.bind(this));
+            this.removeEmptyHighlights();
             this.shownAnnotations = new Set(this.anno.getAnnotations().map((a) => a.id));
         },
         textAnnoFormatter (annotation) {
@@ -728,13 +736,38 @@ export default {
             }
         },
 
+        /**
+         * The server has moved the annotations of a line which was changed outside of
+         * this panel. Its positions only fit the text if there are no unsaved changes.
+         */
+        async reloadAnnotations() {
+            if (this.isRegionsModeEnabled) return;
+            this.debouncedSave.cancel();
+            await this.save();
+            await this.loadAnnotations();
+        },
+
+        /**
+         * Recogito adds an empty highlight at the end of the previous line if an annotation
+         * starts at the beginning of a line. Text typed there would belong to the annotation.
+         */
+        removeEmptyHighlights() {
+            this.$refs.contentContainer?.querySelectorAll(".r6o-annotation").forEach((el) => {
+                if (!el.textContent) el.remove();
+            });
+        },
+
+        /**
+         * Returns the API data of all annotations whose position has changed.
+         */
         recalculateAnnotationSelectors() {
+            const moved = [];
             for (let anno of this.anno.getAnnotations()) {
+                // not saved yet
+                if (!this.shownAnnotations.has(anno.id)) continue;
                 let annoEls = document.querySelectorAll('.r6o-annotation[data-id="'+anno.id+'"]');
 
-                if (annoEls === null) {
-                    this.deleteTextAnnotation(anno.id);
-                }
+                if (!annoEls.length) continue;
 
                 let range = document.createRange();
                 range.setStart(annoEls[0], 0);
@@ -757,9 +790,10 @@ export default {
                 let body = this.getAPITextAnnotationBody(anno, anno.target.selector);
                 body.id = anno.id;
                 if (oldStart != start || oldEnd != end) {
-                    this.updateTextAnnotation(body);
+                    moved.push(body);
                 }
             }
+            return moved;
         },
 
         changed() {
@@ -883,6 +917,7 @@ export default {
         },
 
         startEdit() {
+            this.removeEmptyHighlights();
             this.setBlockShortcuts(true);
         },
 
@@ -952,11 +987,19 @@ export default {
             */
             this.$refs.saveNotif.classList.add("hide");
             this.addToList();
-            var updated = this.bulkUpdate();
+            this.removeEmptyHighlights();
+            // must not wait for the response, the page may have changed then
+            const movedAnnotations = this.updatedLines.length && !this.isRegionsModeEnabled
+                ? this.recalculateAnnotationSelectors()
+                : [];
+            const saving = this.bulkUpdate().then((saved) => {
+                // without the new text, the new positions would be wrong
+                if (!saved) return;
+                return Promise.all(
+                    movedAnnotations.map((annotation) => this.updateTextAnnotation(annotation)),
+                );
+            });
             this.bulkCreate();
-            updated.then(function(value) {
-                if (value > 0 && !this.isRegionsModeEnabled) this.recalculateAnnotationSelectors();
-            }.bind(this));
 
             if (!this.isRegionsModeEnabled) {
                 // check if some annotations were completely deleted by the erasing the text
@@ -967,6 +1010,7 @@ export default {
                     if (annoEl === null) this.deleteTextAnnotation(annotation.pk);
                 }
             }
+            return saving;
         },
 
         focusNextLine(sel, line) {
@@ -1230,12 +1274,15 @@ export default {
         },
 
         async bulkUpdate() {
-            var toUpdate = this.updatedLines.length;
-            if(toUpdate) {
-                await this.$store.dispatch("transcriptions/bulkUpdate", this.updatedLines);
-                this.updatedLines = [];
-            }
-            return toUpdate;
+            if (!this.updatedLines.length) return false;
+            const saved = await this.$store.dispatch("transcriptions/bulkUpdate", {
+                lines: this.updatedLines,
+                // the positions of the highlighted annotations are saved by this panel,
+                // the server moves all others
+                keepAnnotations: this.isRegionsModeEnabled ? [] : [...this.shownAnnotations],
+            });
+            this.updatedLines = [];
+            return saved;
         },
 
         async bulkCreate() {

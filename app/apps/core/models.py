@@ -23,8 +23,7 @@ from django.contrib.postgres.fields import ArrayField
 from django.core.files.uploadedfile import File
 from django.core.validators import FileExtensionValidator
 from django.db import IntegrityError, models, transaction
-from django.db.models import Avg, JSONField, Prefetch, Q, Sum
-from django.db.models.functions import Coalesce, Length
+from django.db.models import Avg, JSONField, Prefetch, Q
 from django.db.models.signals import post_save, pre_delete
 from django.dispatch import receiver
 from django.forms import ValidationError
@@ -50,6 +49,7 @@ from sklearn import preprocessing
 from sklearn.cluster import DBSCAN
 from solo.models import SingletonModel
 
+from core.annotations import move_text_annotations, utf16_length
 from core.baseline import remove_duplicate_points
 from core.tasks import (
     align,
@@ -336,23 +336,7 @@ class Annotation(CascadeUpdate, models.Model):
             AnnotationTaxonomy.MARKER_TYPE_ITALIC,
         ]:
 
-            start = (
-                LineTranscription.objects.filter(
-                    line__order__lt=self.start_line.order,
-                    line__document_part=self.part,
-                    transcription=self.transcription,
-                ).aggregate(res=Coalesce(Sum(Length("content")), 0))["res"]
-                + self.start_offset
-            )
-            end = (
-                LineTranscription.objects.filter(
-                    line__order__lt=self.end_line.order,
-                    line__document_part=self.part,
-                    transcription=self.transcription
-                ).aggregate(res=Coalesce(Sum(Length("content")), 0))["res"]
-                + self.end_offset
-            )
-
+            start, end = self.get_text_positions()
             selector = {"type": "TextPositionSelector", "start": start, "end": end}
 
         return {
@@ -390,6 +374,27 @@ class TextAnnotation(Annotation):
     )
     end_offset = models.PositiveIntegerField()
     transcription = models.ForeignKey("core.Transcription", on_delete=models.CASCADE)
+
+    def get_text_positions(self):
+        """
+        Start and end in the text of the whole page, as the browser counts them.
+        An offset after the end of its line must not reach into the next line.
+        """
+        contents = LineTranscription.objects.filter(
+            line__document_part=self.part,
+            line__order__lte=max(self.start_line.order, self.end_line.order),
+            transcription=self.transcription,
+        ).order_by("line__order", "line").values_list("line", "content")
+        start = end = None
+        total = 0
+        for line, content in contents:
+            length = utf16_length(content)
+            if line == self.start_line_id:
+                start = total + min(self.start_offset, length)
+            if line == self.end_line_id:
+                end = total + min(self.end_offset, length)
+            total += length
+        return total if start is None else start, total if end is None else end
 
 
 class TextAnnotationComponentValue(models.Model):
@@ -2130,6 +2135,16 @@ class Transcription(ExportModelOperationsMixin("Transcription"), models.Model):
             super().delete()
 
 
+class LineTranscriptionQuerySet(models.QuerySet):
+    def bulk_update(self, objs, fields, *args, delete_erased_annotations=False, **kwargs):
+        """Also moves the text annotations of the lines whose content has changed."""
+        objs = tuple(objs)
+        updated = super().bulk_update(objs, fields, *args, **kwargs)
+        if 'content' in fields:
+            move_text_annotations(objs, delete_erased=delete_erased_annotations)
+        return updated
+
+
 class LineTranscription(
         ExportModelOperationsMixin("LineTranscription"), Versioned, CascadeUpdate, models.Model
 ):
@@ -2183,8 +2198,37 @@ class LineTranscription(
     version_ignore_fields = ("line", "transcription")
     cascade_to = 'line'
 
+    objects = LineTranscriptionQuerySet.as_manager()
+
+    # the content in the database, needed to move the text annotations when it changes
+    _saved_content = None
+
     class Meta:
         unique_together = ["line", "transcription"]
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        if 'content' in field_names:
+            instance._saved_content = instance.content
+        return instance
+
+    def refresh_from_db(self, using=None, fields=None, **kwargs):
+        super().refresh_from_db(using=using, fields=fields, **kwargs)
+        if fields is None or 'content' in fields:
+            self._saved_content = self.content
+
+    def save(self, *args, delete_erased_annotations=False, keep_annotations=(), **kwargs):
+        """
+        Also moves the text annotations of the line if its content has changed.
+        Those whose text was erased are only deleted with `delete_erased_annotations`,
+        which is meant for the edit of a user. `keep_annotations` are left alone.
+        """
+        super().save(*args, **kwargs)
+        update_fields = kwargs.get('update_fields')
+        if update_fields is None or 'content' in update_fields:
+            move_text_annotations([self], delete_erased=delete_erased_annotations,
+                                  keep=keep_annotations)
 
     @property
     def text(self):
