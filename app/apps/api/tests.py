@@ -681,6 +681,24 @@ class DocumentViewSetTestCase(CoreFactoryTestCase):
         staff = self.factory.make_user(is_staff=True)
         self.check_cancel_all_tasks(staff, mock_revoke, num_queries=15)
 
+    @patch('escriptorium.celery.app.control.revoke')
+    def test_cancel_alignment_resets_the_pages(self, mock_revoke):
+        part = self.factory.make_part(document=self.doc)
+        part.workflow_state = DocumentPart.WORKFLOW_STATE_ALIGNING
+        part.save()
+        report = self.doc.reports.create(
+            user=self.doc.owner, label="Fake report", task_id="11111",
+            method="core.tasks.align", document_part=part)
+        report.start()
+
+        self.client.force_login(self.doc.owner)
+        resp = self.client.post(reverse('api:document-cancel-tasks', kwargs={'pk': self.doc.pk}),
+                                {'task_report': report.pk})
+        self.assertEqual(resp.status_code, 200)
+        mock_revoke.assert_called_once_with("11111", terminate=True)
+        part.refresh_from_db()
+        self.assertEqual(part.workflow_state, DocumentPart.WORKFLOW_STATE_TRANSCRIBING)
+
     def test_task_group(self):
         # make fake reports
         group = TaskGroup.objects.create(created_by=self.doc.owner, document=self.doc)
