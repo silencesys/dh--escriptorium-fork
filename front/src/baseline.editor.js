@@ -2825,44 +2825,33 @@ export class Segmenter {
     }
 
     splitRegionsByPath(path) {
-        this.regions.forEach(
-            function (region) {
-                // locked regions are not considered by the cut tool
-                if (region.locked) return;
-                let intersections = region.polygonPath.getIntersections(path);
-                if (intersections.length == 2) {
-                    // remove everything in the selection rectangle
-                    let newPath = region.polygonPath.subtract(path, {
-                        insert: true,
-                    });
-                    region.polygonPath.removeSegments();
-                    newPath.segments.forEach((s) => region.polygonPath.add(s));
-                    newPath.remove();
-                } else if (intersections.length > 2) {
-                    let compound = region.polygonPath.subtract(path, {
-                        insert: true,
-                    });
-                    region.polygonPath.removeSegments();
-                    compound.children[0].segments.forEach((s) =>
-                        region.polygonPath.add(s),
-                    );
-                    for (let i = 1; i < compound.children.length; i++) {
-                        let newRegion = this.createRegion(
-                            null,
-                            compound.children[i].segments,
-                            region.type,
-                            null,
-                            false,
-                        );
-                        newRegion.updateDataFromCanvas();
-                        compound.children[i].remove();
-                    }
-                    compound.remove();
-                }
-                region.refresh();
-                region.updateDataFromCanvas();
-            }.bind(this),
-        );
+        this.regions.forEach((region) => {
+            // locked regions are not considered by the cut tool
+            if (region.locked) return;
+            if (region.polygonPath.getIntersections(path).length < 2) return;
+
+            // remove everything in the selection rectangle;
+            // the result only has children if there are several pieces left
+            const result = region.polygonPath.subtract(path, { insert: false });
+            const [first, ...others] = (result.children || [result])
+                .filter((piece) => piece.segments.length)
+                .map((piece) => piece.segments.slice());
+            if (!first) return;
+
+            region.polygonPath.removeSegments();
+            region.polygonPath.addSegments(first);
+            others.forEach((segments) =>
+                this.createRegion(
+                    null,
+                    segments,
+                    region.type,
+                    null,
+                    false,
+                ).updateDataFromCanvas(),
+            );
+            region.refresh();
+            region.updateDataFromCanvas();
+        });
     }
 
     splitLinesByPath(path) {

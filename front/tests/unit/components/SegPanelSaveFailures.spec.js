@@ -7,6 +7,7 @@ jest.mock("../../../src/editor/util/retry", () => ({
     withRetry: jest.fn((fn) => fn()),
 }));
 
+import UndoManager from "undo-manager";
 import SegPanelComponent from "../../../vue/components/SegPanel.vue";
 import { withRetry } from "../../../src/editor/util/retry";
 
@@ -25,7 +26,11 @@ const makeContext = ({ dispatch, regions = [] } = {}) => ({
     $store: {
         dispatch: dispatch || jest.fn().mockResolvedValue({}),
         commit: jest.fn(),
-        state: { transcriptions: { selectedTranscription: 1 } },
+        state: {
+            parts: { pk: 1 },
+            regions: { all: [] },
+            transcriptions: { selectedTranscription: 1 },
+        },
     },
     segmenter: {
         regions,
@@ -33,6 +38,7 @@ const makeContext = ({ dispatch, regions = [] } = {}) => ({
         refreshRegionSavedState: jest.fn(),
     },
     reportSaveFailure: SegPanel.methods.reportSaveFailure,
+    pendingSave: Promise.resolve(),
 });
 
 // a region as the segmenter hands it over: already drawn, not yet persisted
@@ -157,10 +163,8 @@ describe("SegPanel save failures", () => {
             const ctx = makeContext({
                 dispatch: jest.fn().mockRejectedValue(new Error("stop here")),
             });
-            ctx.pendingSave = Promise.resolve();
             const line = { context: { pk: null } };
-            SegPanel.methods.trackSave.call(ctx, new Promise((resolve) => (saved = resolve)));
-            SegPanel.methods.trackSave.call(ctx, Promise.resolve());
+            SegPanel.methods.queueSave.call(ctx, () => new Promise((resolve) => (saved = resolve)));
 
             const merge = SegPanel.methods.merge.call(ctx, { lines: [line] });
             await new Promise((resolve) => setTimeout(resolve));
@@ -172,6 +176,71 @@ describe("SegPanel save failures", () => {
             expect(ctx.$store.dispatch.mock.calls[0]).toEqual([
                 "lines/merge", { pks: [5], transcription: 1 },
             ]);
+        });
+    });
+
+    describe("saveChanges", () => {
+        const makeEditor = () => {
+            const log = [];
+            const all = [];
+            const dispatch = jest.fn(async (action, arg) => {
+                await new Promise((resolve) => setTimeout(resolve));
+                log.push([action, arg.pk ?? arg, arg.box]);
+                if (action === "regions/create") {
+                    all.push({ pk: 10 + all.length, box: arg.box });
+                    return all[all.length - 1];
+                }
+                return { pk: arg.pk, box: arg.box };
+            });
+            const ctx = makeContext({ dispatch });
+            ctx.$store.state.regions.all = all;
+            ctx.undoManager = new UndoManager();
+            ctx.refreshHistoryBtns = jest.fn();
+            Object.entries(SegPanel.methods).forEach(([name, method]) => {
+                ctx[name] = ctx[name] || method.bind(ctx);
+            });
+            return { ctx, log };
+        };
+
+        it("does not create a region twice if it is changed while it is saved", async () => {
+            const { ctx, log } = makeEditor();
+            const context = { pk: null };
+
+            ctx.saveChanges({ regions: [{ context, box: ["a"] }] });
+            ctx.saveChanges({ regions: [{ context, box: ["b"] }] });
+            await ctx.pendingSave;
+
+            expect(log).toEqual([
+                ["regions/create", expect.anything(), ["a"]],
+                ["regions/update", 10, ["b"]],
+            ]);
+        });
+
+        it("undoes one change after the other", async () => {
+            const { ctx, log } = makeEditor();
+            const context = { pk: null };
+            ctx.saveChanges({ regions: [{ context, box: ["a"] }] });
+            ctx.saveChanges({ regions: [{ context, box: ["b"] }] });
+
+            ctx.undoManager.undo();
+            ctx.undoManager.undo();
+            await ctx.pendingSave;
+
+            expect(log.slice(2)).toEqual([
+                ["regions/update", 10, ["a"]],
+                ["regions/delete", 10, undefined],
+            ]);
+        });
+
+        it("does not save to another image", async () => {
+            const { ctx, log } = makeEditor();
+
+            ctx.saveChanges({ regions: [{ context: { pk: null }, box: ["a"] }] });
+            ctx.$store.state.parts.pk = 2;
+            await ctx.pendingSave;
+
+            expect(log).toEqual([]);
+            expect(ctx.add).toHaveBeenCalledTimes(1);
         });
     });
 
