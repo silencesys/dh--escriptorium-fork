@@ -2,11 +2,14 @@ import Vue from "vue";
 import store from "../store";
 import GlobalNavigation from "../components/GlobalNavigation/GlobalNavigation.vue";
 import "../index.css";
+import { gettextReady } from "../../src/translations";
 
-export default new Vue({
-    el: "#vue-global-nav",
-    store,
-    components: {
-        "global-navigation": GlobalNavigation,
-    },
+gettextReady.then(() => {
+    new Vue({
+        el: "#vue-global-nav",
+        store,
+        components: {
+            "global-navigation": GlobalNavigation,
+        },
+    });
 });

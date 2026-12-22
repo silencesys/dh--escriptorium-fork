@@ -16,7 +16,7 @@
                 <button
                     v-if="isAuthenticated && !searchDisabled"
                     href="/search/"
-                    aria-label="global search"
+                    :aria-label="$gettext('global search')"
                     class="escr-global-search"
                     :class="{
                         'escr-globalnav-icon': true,
@@ -26,19 +26,19 @@
                     }"
                 >
                     <SearchLargeIcon />
-                    <span>Search</span>
+                    <span v-translate>Search</span>
                 </button>
 
                 <template #popper>
                     <ul class="escr-vertical-menu escr-tasks-menu">
                         <li>
                             <a href="/search/">
-                                <span>Search</span>
+                                <span v-translate>Search</span>
                             </a>
                         </li>
                         <li>
                             <a href="/find-replace/">
-                                <span>Find and Replace</span>
+                                <span v-translate>Find and Replace</span>
                             </a>
                         </li>
                     </ul>
@@ -47,38 +47,38 @@
             <a
                 v-if="isAuthenticated"
                 href="/projects/"
-                aria-label="projects list"
+                :aria-label="$gettext('projects list')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/projects/'),
                 }"
             >
                 <HomeIcon />
-                <span>Projects</span>
+                <span v-translate>Projects</span>
             </a>
             <a
                 v-if="isAuthenticated"
                 href="/models/"
-                aria-label="models list"
+                :aria-label="$gettext('models list')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/models/'),
                 }"
             >
                 <ModelsIcon />
-                <span>Models</span>
+                <span v-translate>Models</span>
             </a>
             <a
                 v-if="isAuthenticated && canTrain"
                 href="/training/"
-                aria-label="training page"
+                :aria-label="$gettext('training page')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/training/'),
                 }"
             >
                 <TrainIcon />
-                <span>Training</span>
+                <span v-translate>Training</span>
             </a>
             <VMenu
                 v-if="isAuthenticated"
@@ -87,7 +87,7 @@
                 :triggers="['click']"
             >
                 <button
-                    aria-label="expand task monitoring and usage menu"
+                    :aria-label="$gettext('expand task monitoring and usage menu')"
                     :class="{
                         'escr-globalnav-icon': true,
                         'escr-globalnav-icon-active': ['/tasks/', '/quotas/', '/downloads/'].some(
@@ -97,23 +97,23 @@
                     type="button"
                 >
                     <TasksIcon />
-                    <span>Tasks</span>
+                    <span v-translate>Tasks</span>
                 </button>
                 <template #popper>
                     <ul class="escr-vertical-menu escr-tasks-menu">
                         <li>
                             <a href="/quotas/">
-                                <span>My Tasks</span>
+                                <span v-translate>My Tasks</span>
                             </a>
                         </li>
                         <li>
                             <a href="/downloads/">
-                                <span>My Exports</span>
+                                <span v-translate>My Exports</span>
                             </a>
                         </li>
                         <li>
                             <a href="/documents/tasks/">
-                                <span>Task Monitoring</span>
+                                <span v-translate>Task Monitoring</span>
                             </a>
                         </li>
                     </ul>
@@ -122,14 +122,14 @@
             <a
                 v-if="isAuthenticated"
                 href="/profile/teams/"
-                aria-label="teams page"
+                :aria-label="$gettext('teams page')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/profile/teams/'),
                 }"
             >
                 <PeopleIcon />
-                <span>Teams</span>
+                <span v-translate>Teams</span>
             </a>
         </div>
         <div class="escr-lower-navgroup">
@@ -140,7 +140,7 @@
                 :triggers="['click']"
             >
                 <button
-                    aria-label="expand user profile menu"
+                    :aria-label="$gettext('expand user profile menu')"
                     :class="{
                         'escr-globalnav-icon': true,
                         'escr-globalnav-icon-active': profilePages.some(
@@ -150,23 +150,23 @@
                     type="button"
                 >
                     <ProfileIcon />
-                    <span>Profile</span>
+                    <span v-translate>Profile</span>
                 </button>
                 <template #popper>
                     <ul class="escr-vertical-menu">
                         <li>
                             <a href="/profile/">
-                                <span>Profile Settings</span>
+                                <span v-translate>Profile Settings</span>
                             </a>
                         </li>
                         <li>
                             <a href="/password_change/">
-                                <span>Change Password</span>
+                                <span v-translate>Change Password</span>
                             </a>
                         </li>
                         <li v-if="canInvite">
                             <a href="/invite/">
-                                <span>Invite Users</span>
+                                <span v-translate>Invite Users</span>
                             </a>
                         </li>
                         <li
@@ -174,17 +174,17 @@
                             class="new-section"
                         >
                             <a href="/quotas/instance/">
-                                <span>Leaderboard</span>
+                                <span v-translate>Leaderboard</span>
                             </a>
                         </li>
                         <li v-if="isSuperuser">
                             <a href="/instance/status/">
-                                <span>Instance Status</span>
+                                <span v-translate>Instance Status</span>
                             </a>
                         </li>
                         <li v-if="isStaff">
                             <a href="/admin/">
-                                <span>Site Administration</span>
+                                <span v-translate>Site Administration</span>
                             </a>
                         </li>
                         <li class="new-section">
@@ -199,7 +199,7 @@
                                     :value="csrfToken"
                                 >
                                 <button type="submit">
-                                    <span>Logout</span>
+                                    <span v-translate>Logout</span>
                                 </button>
                             </form>
                         </li>
@@ -209,11 +209,11 @@
             <a
                 v-else
                 href="/login"
-                aria-label="sign in"
+                :aria-label="$gettext('sign in')"
                 class="escr-globalnav-icon"
             >
                 <ProfileIcon />
-                <span>Sign in</span>
+                <span v-translate>Sign in</span>
             </a>
             <LanguageSwitcher
                 v-if="setLanguageUrl && languages.length > 1"
@@ -227,7 +227,7 @@
             <input
                 id="escr-lightdark-switcher"
                 type="checkbox"
-                aria-label="switch to light mode"
+                :aria-label="$gettext('switch to light mode')"
                 :checked="currentTheme === 'dark-mode'"
                 @change="toggleTheme"
             >

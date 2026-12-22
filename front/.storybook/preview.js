@@ -4,8 +4,11 @@ import Vue from "vue";
 import store from "../vue/store";
 import FloatingVue from "floating-vue";
 import "floating-vue/dist/style.css";
+import Gettext from "vue-gettext";
 
 Vue.use(Vuex);
+// the stories are in English
+Vue.use(Gettext, { translations: {}, silent: true });
 Vue.prototype.$store = store;
 
 Vue.use(FloatingVue, {
