@@ -1,0 +1,131 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: easygettext\n"
+"Project-Id-Version: \n"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:111
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:9
+msgid "Change Password"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:217
+msgid "expand task monitoring and usage menu"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:349
+msgid "expand user profile menu"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:26
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:9
+msgid "Find and Replace"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:103
+msgid "global search"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:126
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:24
+msgid "Instance Status"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:116
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:14
+msgid "Invite Users"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:121
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:19
+msgid "Leaderboard"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:139
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:37
+msgid "Logout"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:44
+msgid "Models"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:145
+msgid "models list"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:72
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:9
+msgid "My Exports"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:67
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:4
+msgid "My Tasks"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:100
+msgid "Profile"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:106
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:4
+msgid "Profile Settings"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:37
+msgid "Projects"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:127
+msgid "projects list"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:14
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:21
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:4
+msgid "Search"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:371
+msgid "sign in"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:148
+msgid "Sign in"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:131
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:29
+msgid "Site Administration"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:395
+msgid "switch to light mode"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:77
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:14
+msgid "Task Monitoring"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:61
+msgid "Tasks"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:88
+msgid "Teams"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:241
+msgid "teams page"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:51
+msgid "Training"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:163
+msgid "training page"
+msgstr ""

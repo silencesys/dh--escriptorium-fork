@@ -163,6 +163,14 @@ var KeyValueWidget = function (args) {
     return container;
 };
 
+// A text annotation's selector is an array when recogito made it from a
+// selection, but a single object once it comes from the API (as_w3c) or
+// recalculateAnnotationSelectors(); calling .find() on the object threw and
+// the edit (e.g. a new comment) was never sent to the server.
+export function textPositionSelector(selector) {
+    return [].concat(selector).find((e) => e && e.type == "TextPositionSelector");
+}
+
 export var AnnoPanel = {
     // Base class for panels who integrate annotorious/recogito-js.
 
@@ -235,24 +243,42 @@ export var AnnoPanel = {
         },
 
         getAPIAnnotationBody(annotation) {
+            const taxonomyComponents = annotation.taxonomy
+                ? annotation.taxonomy.components
+                : [];
+            const components = annotation.body
+                .filter((e) => e.purpose.startsWith("attribute"))
+                .map((b) => ({
+                    component: taxonomyComponents.find(
+                        (c) => "attribute-" + c.name == b.purpose,
+                    ).pk,
+                    value: b.value,
+                }));
+            // the editor shows the first value of a list as selected,
+            // but only tells us about a changed selection
+            taxonomyComponents.forEach((c) => {
+                if (
+                    c.allowed_values &&
+                    c.allowed_values.length &&
+                    !components.some((value) => value.component == c.pk)
+                ) {
+                    components.push({
+                        component: c.pk,
+                        value: c.allowed_values[0],
+                    });
+                }
+            });
             return {
                 part: this.$store.state.parts.pk,
                 taxonomy: annotation.taxonomy ? annotation.taxonomy.pk : null,
+                // recogito marks the first comment "commenting" and every
+                // reply "replying"; the API keeps them all as comments
                 comments: [
-                    ...annotation.body.filter((e) => e.purpose == "commenting"),
-                ].map((b) => b.value),
-                components: [
-                    ...annotation.body.filter((e) =>
-                        e.purpose.startsWith("attribute"),
+                    ...annotation.body.filter(
+                        (e) => e.purpose == "commenting" || e.purpose == "replying",
                     ),
-                ].map((b) => {
-                    return {
-                        component: annotation.taxonomy.components.find(
-                            (c) => "attribute-" + c.name == b.purpose,
-                        ).pk,
-                        value: b.value,
-                    };
-                }),
+                ].map((b) => b.value),
+                components,
             };
         },
     },

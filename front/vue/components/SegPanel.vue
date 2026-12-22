@@ -402,6 +402,7 @@ export default Vue.extend({
             colorMode: "color", //  color - binary - grayscale
             undoManager: new UndoManager(),
             isWorking: false,
+            pendingSave: Promise.resolve(),
             autoOrder: userProfile.get("autoOrder", true),
             toolbarDetached: false,
             toolbarDragging: false,
@@ -691,12 +692,7 @@ export default Vue.extend({
 
                 // simulates wheelzoom for canvas
                 var zoom = this.$parent.zoom;
-                zoom.events.addEventListener(
-                    "wheelzoom.updated",
-                    function (e) {
-                        this.updateZoom(e.detail);
-                    }.bind(this)
-                );
+                zoom.events.addEventListener("wheelzoom.updated", this.onZoomUpdated);
                 this.updateZoom(zoom);
 
                 this.segmenter.events.addEventListener(
@@ -723,14 +719,10 @@ export default Vue.extend({
                     "baseline-editor:delete",
                     function (ev) {
                         let data = ev.detail;
-                        this.bulkDelete(data);
+                        this.queueSave(() => this.bulkDelete(data));
                         this.pushHistory(
-                            function () {
-                                this.bulkCreate(data, true);
-                            }.bind(this),
-                            function () {
-                                this.bulkDelete(data);
-                            }.bind(this)
+                            () => this.bulkCreate(data, true),
+                            () => this.bulkDelete(data),
                         );
                     }.bind(this)
                 );
@@ -755,13 +747,13 @@ export default Vue.extend({
                         }
 
                         this.pushHistory(
-                            () => {
-                                this.bulkDelete({ lines: [data.createdLine] });
-                                this.bulkCreate(data, true);
+                            async () => {
+                                await this.bulkDelete({ lines: [data.createdLine] });
+                                await this.bulkCreate(data, true);
                             },
-                            () => {
-                                this.bulkDelete(data);
-                                this.bulkCreate({ lines: [data.createdLine]}, true);
+                            async () => {
+                                await this.bulkDelete(data);
+                                await this.bulkCreate({ lines: [data.createdLine]}, true);
                             }
                         )
 
@@ -770,48 +762,7 @@ export default Vue.extend({
                 );
                 this.segmenter.events.addEventListener(
                     "baseline-editor:update",
-                    function (ev) {
-                        // same event for creation and modification of a line/region
-                        let data = ev.detail;
-                        this.extractPrevious(data);
-                        let toCreate = {
-                            lines:
-                (data.lines &&
-                  data.lines.filter((l) => l.context.pk === null)) ||
-                [],
-                            regions:
-                (data.regions &&
-                  data.regions.filter((l) => l.context.pk === null)) ||
-                [],
-                        };
-                        let toUpdate = {
-                            lines:
-                (data.lines &&
-                  data.lines.filter((l) => l.context.pk !== null)) ||
-                [],
-                            regions:
-                (data.regions &&
-                  data.regions.filter((l) => l.context.pk !== null)) ||
-                [],
-                        };
-                        this.bulkCreate(toCreate, false);
-                        this.bulkUpdate(toUpdate);
-                        this.pushHistory(
-                            function () {
-                                // undo
-                                this.bulkDelete(toCreate);
-                                this.bulkUpdate({
-                                    lines: toUpdate.lines.map((l) => l.previous),
-                                    regions: toUpdate.regions.map((r) => r.previous),
-                                });
-                            }.bind(this),
-                            function () {
-                                // redo
-                                this.bulkCreate(toCreate, true);
-                                this.bulkUpdate(toUpdate);
-                            }.bind(this)
-                        );
-                    }.bind(this)
+                    (ev) => this.saveChanges(ev.detail),
                 );
             }.bind(this)
         );
@@ -842,15 +793,12 @@ export default Vue.extend({
             }.bind(this)
         );
 
-        document.addEventListener(
-            "keyup",
-            function (ev) {
-                if (!this.blockShortcuts && ev.ctrlKey) {
-                    if (ev.key.toLowerCase() == "z") this.undo();
-                    if (ev.key.toLowerCase() == "y") this.redo();
-                }
-            }.bind(this)
-        );
+        document.addEventListener("keyup", this.onKeyUp);
+    },
+    beforeDestroy() {
+        document.removeEventListener("keyup", this.onKeyUp);
+        this.$parent.zoom.events.removeEventListener("wheelzoom.updated", this.onZoomUpdated);
+        this.segmenter?.destroy();
     },
     methods: {
         ...mapActions("globalTools", ["setActiveTool", "toggleTool"]),
@@ -866,10 +814,62 @@ export default Vue.extend({
             userProfile.set("autoOrder", this.autoOrder);
         },
 
+        /**
+         * Run saves one after the other: a save needs the pks and the state
+         * which result from the previous ones.
+         */
+        queueSave(save) {
+            const partPk = this.$store.state.parts.pk;
+            this.pendingSave = this.pendingSave
+                .then(() => {
+                    if (this.$store.state.parts.pk !== partPk) {
+                        throw new Error("the image was changed before saving");
+                    }
+                    return save();
+                })
+                .catch((err) => this.reportSaveFailure("change", err));
+            return this.pendingSave;
+        },
+
+        /**
+         * Save the lines and regions which were created or modified in the editor.
+         */
+        saveChanges(data) {
+            let toCreate, toUpdate;
+            this.queueSave(async () => {
+                this.extractPrevious(data);
+                const filter = (isNew) => ({
+                    lines: (data.lines || []).filter(
+                        (l) => (l.context.pk === null) === isNew
+                    ),
+                    regions: (data.regions || []).filter(
+                        (r) => (r.context.pk === null) === isNew
+                    ),
+                });
+                toCreate = filter(true);
+                toUpdate = filter(false);
+                await this.bulkCreate(toCreate, false);
+                await this.bulkUpdate(toUpdate);
+            });
+            this.pushHistory(
+                async () => {
+                    await this.bulkDelete(toCreate);
+                    await this.bulkUpdate({
+                        lines: toUpdate.lines.map((l) => l.previous),
+                        regions: toUpdate.regions.map((r) => r.previous),
+                    });
+                },
+                async () => {
+                    await this.bulkCreate(toCreate, true);
+                    await this.bulkUpdate(toUpdate);
+                },
+            );
+        },
+
         pushHistory(undo, redo) {
             this.undoManager.add({
-                undo: undo,
-                redo: redo,
+                undo: () => this.queueSave(undo),
+                redo: () => this.queueSave(redo),
             });
             this.refreshHistoryBtns();
         },
@@ -906,6 +906,15 @@ export default Vue.extend({
                     }
                 }.bind(this)
             );
+        },
+        onKeyUp(ev) {
+            if (!this.blockShortcuts && ev.ctrlKey) {
+                if (ev.key.toLowerCase() == "z") this.undo();
+                if (ev.key.toLowerCase() == "y") this.redo();
+            }
+        },
+        onZoomUpdated(ev) {
+            this.updateZoom(ev.detail);
         },
         updateZoom(zoom) {
             // might not be mounted yet
@@ -1155,6 +1164,8 @@ export default Vue.extend({
         },
 
         async merge(data) {
+            // the server must know the latest shape of the lines
+            await this.pendingSave;
             const { createdLine, deletedPKs, deletedLines } =
         await this.$store.dispatch(
             "lines/merge", {

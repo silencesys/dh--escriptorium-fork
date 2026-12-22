@@ -1,0 +1,118 @@
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Change Password"
+msgstr "Passwort ändern"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "expand task monitoring and usage menu"
+msgstr "Menü für Aufgabenüberwachung und -nutzung erweitern"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "expand user profile menu"
+msgstr "Benutzermenü erweitern"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Find and Replace"
+msgstr "Suchen und Ersetzen"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "global search"
+msgstr "Globale Suche"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Instance Status"
+msgstr "Status der Instanz"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Invite Users"
+msgstr "Benutzer einladen"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Leaderboard"
+msgstr "Spitzenreiter"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Logout"
+msgstr "Abmelden"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Models"
+msgstr "Modelle"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "models list"
+msgstr "Modellliste"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "My Exports"
+msgstr "Meine Exporte"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "My Tasks"
+msgstr "Meine Aufgaben"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Profile"
+msgstr "Profil"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Profile Settings"
+msgstr "Profileinstellungen"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Projects"
+msgstr "Projekte"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "projects list"
+msgstr "Projektliste"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Search"
+msgstr "Suchen"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "sign in"
+msgstr "Anmelden"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Sign in"
+msgstr "Anmelden"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Site Administration"
+msgstr "Website-Administration"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "switch to light mode"
+msgstr "In den hellen Modus wechseln"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Task Monitoring"
+msgstr "Aufgabenüberwachung"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Tasks"
+msgstr "Aufgaben"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Teams"
+msgstr "Teams"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "teams page"
+msgstr "Team-Seite"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "Training"
+msgstr "Training"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue
+msgid "training page"
+msgstr "Trainingsseite"

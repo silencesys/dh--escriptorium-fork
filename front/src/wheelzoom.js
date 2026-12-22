@@ -227,8 +227,13 @@ export class WheelZoom {
         return diff;
     }
 
+    firstVisibleTarget() {
+        // the elements of closed panels are no longer part of the document
+        return this.targets.find((target) => target.element.isConnected);
+    }
+
     zoomIn() {
-        var tr = this.targets[0].element.getBoundingClientRect();
+        var tr = this.firstVisibleTarget().element.getBoundingClientRect();
         var target = {
             x: tr.width / 2 - this.pos.x,
             y: tr.height / 2 - this.pos.y,
@@ -237,7 +242,7 @@ export class WheelZoom {
     }
 
     zoomOut() {
-        var tr = this.targets[0].element.getBoundingClientRect();
+        var tr = this.firstVisibleTarget().element.getBoundingClientRect();
         var target = {
             x: tr.width / 2 - this.pos.x,
             y: tr.height / 2 - this.pos.y,

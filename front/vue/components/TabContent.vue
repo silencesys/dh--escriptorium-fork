@@ -141,25 +141,29 @@
             v-else
             class="row marginless"
         >
-            <keep-alive
+            <!-- Vue ignores the key of keep-alive, so it needs a parent with a key -->
+            <div
                 v-for="(panel, index) in editorPanels"
                 :key="panel"
+                class="editor-panel"
             >
-                <component
-                    :is="getComponent(panel)"
-                    v-if="partsLoaded"
-                    :panel-index="index"
-                    :fullsizeimage="fullsizeimage"
-                    :legacy-mode-enabled="legacyModeEnabled"
-                    :disabled="isWorking"
-                />
-            </keep-alive>
+                <keep-alive>
+                    <component
+                        :is="getComponent(panel)"
+                        v-if="partsLoaded"
+                        :panel-index="index"
+                        :fullsizeimage="fullsizeimage"
+                        :legacy-mode-enabled="legacyModeEnabled"
+                        :disabled="isWorking"
+                    />
+                </keep-alive>
+            </div>
         </div>
     </div>
 </template>
 
 <script>
-import { mapActions, mapMutations, mapState } from "vuex";
+import { mapActions, mapState } from "vuex";
 import EditorGlobalToolbar from "../components/EditorGlobalToolbar/EditorGlobalToolbar.vue";
 import OverviewPanel from "./OverviewPanel/OverviewPanel.vue";
 import SourcePanel from "./SourcePanel.vue";
@@ -290,12 +294,8 @@ export default {
                 }
             }
         }.bind(this));
-        if (this.editorPanels.includes("segmentation")) {
-            this.setSegmentationOpened();
-        }
     },
     methods: {
-        ...mapMutations("document", ["setSegmentationOpened"]),
         ...mapActions("parts", ["loadPart", "rotate"]),
         ...mapActions("globalTools", ["toggleTool", "setActiveTool"]),
         prefetchImage(src, callback) {

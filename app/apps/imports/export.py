@@ -113,7 +113,8 @@ class TextExporter(BaseExporter):
             .filter(region_filters)
             .exclude(content="")
             .order_by(
-                "line__document_part", "line__document_part__order", "line__order"
+                # different parts or lines may have the same order
+                "line__document_part__order", "line__document_part_id", "line__order", "line_id"
             )
         )
         docid = None

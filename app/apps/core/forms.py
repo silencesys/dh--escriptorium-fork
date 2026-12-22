@@ -16,6 +16,7 @@ from kraken.kraken import SEGMENTATION_DEFAULT_MODEL
 from kraken.tasks import RecognitionTaskModel, SegmentationTaskModel
 
 from core.models import (
+    AlreadyProcessingException,
     AnnotationComponent,
     AnnotationTaxonomy,
     AnnotationType,
@@ -667,6 +668,11 @@ class DocumentProcessFormBase(forms.Form):
 
         return super().clean()
 
+    def check_tasks_finished(self):
+        # before anything is queued, so that a busy page doesn't stop halfway
+        if not all(part.tasks_finished() for part in self.cleaned_data.get('parts')):
+            raise AlreadyProcessingException
+
     def process(self):
         self.task_group = TaskGroup.objects.create(
             task=self.PROCESS_NAME,
@@ -680,7 +686,7 @@ class SegmentForm(BootstrapFormMixin, DocumentProcessFormBase):
     model = forms.ModelChoiceField(
         queryset=OcrModel.objects.filter(job=OcrModel.MODEL_JOB_SEGMENT),
         label=_("Model"),
-        empty_label="default ({name})".format(name=basename(SEGMENTATION_DEFAULT_MODEL)),
+        empty_label=_("default ({name})").format(name=basename(SEGMENTATION_DEFAULT_MODEL)),
         required=False)
 
     SEGMENTATION_STEPS_CHOICES = (
@@ -715,6 +721,7 @@ class SegmentForm(BootstrapFormMixin, DocumentProcessFormBase):
         self.fields['model'].queryset = self.fields['model'].queryset.for_user_read(self.user).with_file()
 
     def process(self):
+        self.check_tasks_finished()
         super().process()
         model = self.cleaned_data.get('model')
 
@@ -758,6 +765,7 @@ class TranscribeForm(BootstrapFormMixin, DocumentProcessFormBase):
         )
 
     def process(self):
+        self.check_tasks_finished()
         super().process()
         model = self.cleaned_data.get('model')
         transcription = self.cleaned_data.get('transcription')
@@ -1053,7 +1061,7 @@ class SegTrainForm(BootstrapFormMixin, TrainMixin, DocumentProcessFormBase):
     model_name = forms.CharField(required=False)
     model = forms.ModelChoiceField(queryset=OcrModel.objects.filter(job=OcrModel.MODEL_JOB_SEGMENT),
                                    required=False)
-    override = forms.BooleanField(required=False, label="Overwrite existing model file")
+    override = forms.BooleanField(required=False, label=_("Overwrite existing model file"))
 
     @property
     def model_job(self):
@@ -1081,7 +1089,7 @@ class RecTrainForm(BootstrapFormMixin, TrainMixin, DocumentProcessFormBase):
     model = forms.ModelChoiceField(queryset=OcrModel.objects.filter(job=OcrModel.MODEL_JOB_RECOGNIZE),
                                    required=False)
     transcription = forms.ModelChoiceField(queryset=Transcription.objects.all(), required=False)
-    override = forms.BooleanField(required=False, label="Overwrite existing model file")
+    override = forms.BooleanField(required=False, label=_("Overwrite existing model file"))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1172,7 +1180,7 @@ class ModelRightsForm(BootstrapFormMixin, forms.ModelForm):
 
 
 class MigrateDocumentForm(BootstrapFormMixin, forms.ModelForm):
-    keep_tags = forms.BooleanField(required=False, label="Migrate with associated tags")
+    keep_tags = forms.BooleanField(required=False, label=_("Migrate with associated tags"))
 
     class Meta:
         model = Document

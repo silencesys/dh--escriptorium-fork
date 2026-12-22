@@ -300,7 +300,7 @@ import { mapActions, mapMutations, mapState } from "vuex";
 import { Dropdown as VDropdown } from "floating-vue";
 import { Recogito } from "@recogito/recogito-js";
 import { debounce, groupBy } from "lodash";
-import { BasePanel , AnnoPanel } from "../../src/editor/mixins.js";
+import { BasePanel , AnnoPanel, textPositionSelector } from "../../src/editor/mixins.js";
 import ChevronDownIcon from "./Icons/ChevronDownIcon/ChevronDownIcon.vue";
 import CopyIcon from "./Icons/CopyIcon/CopyIcon.vue";
 import EscrButton from "./Button/Button.vue";
@@ -456,11 +456,23 @@ export default {
     },
 
     created() {
+        // pks of the annotations which have been highlighted in the text
+        this.shownAnnotations = new Set();
         // vue.js quirck, have to dynamically create the event handler
         // call save every 10 seconds after last change
         this.debouncedSave = debounce(function() {
             this.save();
         }.bind(this), 10000);
+        this.unsubscribeActions = this.$store.subscribeAction({
+            after: ({ type }) => {
+                // an edit in the line dialog, joined or deleted lines
+                if ([
+                    "transcriptions/updateContent",
+                    "lines/merge",
+                    "lines/bulkDelete",
+                ].includes(type)) this.reloadAnnotations();
+            },
+        });
     },
 
     mounted() {
@@ -500,6 +512,7 @@ export default {
     },
 
     beforeDestroy() {
+        this.unsubscribeActions();
         window.removeEventListener("resize", this.recalculatePanelHeight);
         if (this.$refs.diplomaticLines) {
             this.$refs.diplomaticLines.removeEventListener("copy", this.handleCopy);
@@ -526,15 +539,15 @@ export default {
         getAPITextAnnotationBody(annotation, offsets) {
             var body = this.getAPIAnnotationBody(annotation);
             let total = 0;
-            for(let i=0; i<this.$refs.diploLineComponents.length; i++) {
-                let currentLine = this.$refs.diploLineComponents[i];
-                let content = currentLine.getEl().textContent;
+            // in the order of the text: the components keep the order of their creation
+            for (const el of this.$refs.diplomaticLines.children) {
+                let content = el.textContent;
                 if (!body.start_line && total+content.length > offsets.start) {
-                    body.start_line = currentLine.line.pk;
+                    body.start_line = Number(el.dataset.linePk);
                     body.start_offset = offsets.start - total;
                 }
                 if (!body.end_line && total+content.length >= offsets.end) {
-                    body.end_line = currentLine.line.pk;
+                    body.end_line = Number(el.dataset.linePk);
                     body.end_offset = offsets.end - total;
                 }
                 if(body.start_line && body.end_line) break;
@@ -582,6 +595,20 @@ export default {
             });
         },
 
+        /**
+         * The position in the text of this panel. The one of the server is wrong as long
+         * as the lines here don't have its order, as after joining lines.
+         */
+        getTextPosition(line, offset) {
+            let position = 0;
+            for (const el of this.$refs.diplomaticLines.children) {
+                const length = el.textContent.length;
+                if (el.dataset.linePk == line) return position + Math.min(offset, length);
+                position += length;
+            }
+            return null;
+        },
+
         async loadAnnotations() {
             if (
                 this.legacyModeEnabled &&
@@ -597,9 +624,18 @@ export default {
                     (e) => e.pk == annotation.taxonomy
                 );
                 if (!this.isRegionsModeEnabled) {
+                    const start = this.getTextPosition(
+                        annotation.start_line, annotation.start_offset,
+                    );
+                    const end = this.getTextPosition(annotation.end_line, annotation.end_offset);
+                    if (start !== null && end !== null) {
+                        data.target.selector = { type: "TextPositionSelector", start, end };
+                    }
                     this.anno.addAnnotation(data);
                 }
             }.bind(this));
+            this.removeEmptyHighlights();
+            this.shownAnnotations = new Set(this.anno.getAnnotations().map((a) => a.id));
         },
         textAnnoFormatter (annotation) {
             const anno = annotation.underlying;
@@ -668,21 +704,20 @@ export default {
 
             this.anno.on("createAnnotation", async function(annotation) {
                 annotation.taxonomy = this.currentTaxonomy;
-                let offsets = annotation.target.selector.find(
-                    (e) => e.type == "TextPositionSelector"
-                );
+                let offsets = textPositionSelector(annotation.target.selector);
                 let body = this.getAPITextAnnotationBody(annotation, offsets);
                 body.transcription = this.selectedTranscription;
                 const newAnno = await this.createTextAnnotation(body);
+                // replace the annotation which recogito has added with a temporary id
+                this.anno.removeAnnotation(annotation);
                 // updates actual object (annotation is just a copy)
                 annotation.id = newAnno.pk;
                 this.anno.addAnnotation(annotation);
+                this.shownAnnotations.add(newAnno.pk);
             }.bind(this));
 
             this.anno.on("updateAnnotation", function(annotation) {
-                let offsets = annotation.target.selector.find(
-                    (e) => e.type == "TextPositionSelector"
-                );
+                let offsets = textPositionSelector(annotation.target.selector);
                 let body = this.getAPITextAnnotationBody(annotation, offsets);
                 body.id = annotation.id;
                 this.updateTextAnnotation(body);
@@ -720,23 +755,50 @@ export default {
             }
         },
 
+        /**
+         * The server has moved the annotations of a line which was changed outside of
+         * this panel. Its positions only fit the text if there are no unsaved changes.
+         */
+        async reloadAnnotations() {
+            if (this.isRegionsModeEnabled) return;
+            this.debouncedSave.cancel();
+            await this.save();
+            await this.loadAnnotations();
+        },
+
+        /**
+         * Recogito adds an empty highlight at the end of the previous line if an annotation
+         * starts at the beginning of a line. Text typed there would belong to the annotation.
+         */
+        removeEmptyHighlights() {
+            this.$refs.contentContainer?.querySelectorAll(".r6o-annotation").forEach((el) => {
+                if (!el.textContent) el.remove();
+            });
+        },
+
+        /**
+         * Returns the API data of all annotations whose position has changed.
+         */
         recalculateAnnotationSelectors() {
+            const moved = [];
             for (let anno of this.anno.getAnnotations()) {
+                // not saved yet
+                if (!this.shownAnnotations.has(anno.id)) continue;
                 let annoEls = document.querySelectorAll('.r6o-annotation[data-id="'+anno.id+'"]');
 
-                if (annoEls === null) {
-                    this.deleteTextAnnotation(anno.id);
-                }
+                if (!annoEls.length) continue;
 
                 let range = document.createRange();
                 range.setStart(annoEls[0], 0);
-                range.setEnd(annoEls[annoEls.length-1], 1);
+                const lastEl = annoEls[annoEls.length-1];
+                range.setEnd(lastEl, lastEl.childNodes.length);
                 let rangeBefore = document.createRange();
                 rangeBefore.setStart(this.$refs.contentContainer, 0);
                 rangeBefore.setEnd(range.startContainer, range.startOffset);
                 let quote = range.toString();
-                let oldStart = anno.target.selector.start;
-                let oldEnd = anno.target.selector.end;
+                let oldSelector = textPositionSelector(anno.target.selector);
+                let oldStart = oldSelector && oldSelector.start;
+                let oldEnd = oldSelector && oldSelector.end;
                 let start = rangeBefore.toString().length;
                 let end = start + quote.length;
                 anno.target.selector = {
@@ -748,9 +810,10 @@ export default {
                 let body = this.getAPITextAnnotationBody(anno, anno.target.selector);
                 body.id = anno.id;
                 if (oldStart != start || oldEnd != end) {
-                    this.updateTextAnnotation(body);
+                    moved.push(body);
                 }
             }
+            return moved;
         },
 
         changed() {
@@ -875,6 +938,7 @@ export default {
         },
 
         startEdit() {
+            this.removeEmptyHighlights();
             this.setBlockShortcuts(true);
         },
 
@@ -947,19 +1011,34 @@ export default {
             */
             this.$refs.saveNotif.classList.add("hide");
             this.addToList();
-            var updated = this.bulkUpdate();
+            this.removeEmptyHighlights();
+            // must not wait for the response, the page may have changed then
+            const movedAnnotations = this.updatedLines.length && !this.isRegionsModeEnabled
+                ? this.recalculateAnnotationSelectors()
+                : [];
+            const saving = this.bulkUpdate().then((saved) => {
+                // without the new text, the new positions would be wrong
+                if (!saved) return;
+                return Promise.all(
+                    movedAnnotations.map((annotation) => this.updateTextAnnotation(annotation)),
+                );
+            });
             this.bulkCreate();
-            updated.then(function(value) {
-                if (value > 0 && !this.isRegionsModeEnabled) this.recalculateAnnotationSelectors();
-            }.bind(this));
 
             if (!this.isRegionsModeEnabled) {
                 // check if some annotations were completely deleted by the erasing the text
                 for (let annotation of this.allTextAnnotations) {
+                    // without a highlight from the start, nothing was erased
+                    if (!this.shownAnnotations.has(annotation.pk)) continue;
+                    // its line was joined or deleted, the server has taken care of it
+                    if (!this.$refs.diplomaticLines.querySelector(
+                        `[data-line-pk="${annotation.start_line}"]`,
+                    )) continue;
                     let annoEl = document.querySelector('.r6o-annotation[data-id="'+annotation.pk+'"]');
                     if (annoEl === null) this.deleteTextAnnotation(annotation.pk);
                 }
             }
+            return saving;
         },
 
         focusNextLine(sel, line) {
@@ -1042,145 +1121,77 @@ export default {
         },
 
         onPaste(e) {
-            let diplomaticLines=document.querySelector("#diplomatic-lines");
-            let sel = window.getSelection();
-
-            let pastedData;
-            if (e && e.clipboardData && e.clipboardData.getData) {
-                pastedData = e.clipboardData.getData("text/plain");
-
-                var cursor = sel.getRangeAt(0);  // specific position or range
-                // for a range, delete content to clean data and to get resulting
-                // specific cursor position from it:
-                cursor.deleteContents();
-                // if selection is done on several lines, cursor caret be placed between 2 divs
-
-                // after deleting (for an range),
-                // check if resulting cursor is in or off a line div or some errors will occur!:
-                let parentEl = sel.getRangeAt(0).commonAncestorContainer;
-                if (parentEl.nodeType != 1) {
-                    // for several different lines, commonAncestorContainer does not exist
-                    parentEl = parentEl.parentNode;
-                }
-
-                let pasted_data_split = pastedData.split("\n");
-                let refNode = parentEl;
-
-                let textBeforeCursor = "";
-                let textAfterCursor = "";
-
-                // nodes which will be placed before and after the targetnode where text is
-                // pasted (new node or current node)
-                let prevSibling;
-                let nextSibling;
-
-                if(parentEl.id == "diplomatic-lines"){
-                    // if parent node IS the main diplomatic panel div = cursor is offline
-                    // occurs when a selection is made on several lines or all is selected
-
-                    //we create a between node:
-                    refNode = document.createElement("div");
-                    refNode.textContent = "";
-
-                    // paste text on the selection (cursor position or range):
-                    cursor.insertNode(refNode);
-
-                    // set caret position/place the cursor into the new node:
-                    cursor.setStart(refNode,0);
-                    cursor.setEnd(refNode,0);
-
-                    // in this case, contents before and after selection will belong to near
-                    // siblings
-                    if(refNode.previousSibling != null){
-                        prevSibling = refNode.previousSibling;
-                    }
-                    if(refNode.nextSibling != null){
-                        nextSibling = refNode.nextSibling;
-                    }
-                }
-
-                //  get current cursor position within the line div tag
-                let caretPos = cursor.endOffset;
-                //  4   //  nombre de caractères du début jusqu'à la position du curseur
-
-                // store previous and next text in the line to it / for a selection within on line:
-                textBeforeCursor = refNode.textContent.substring(0, caretPos);
-                textAfterCursor = refNode.textContent.substring(
-                    caretPos, refNode.textContent.length
-                );
-
-                // for a selection between several lines, contents before and after will be the
-                // contents of siblings
-                // to avoid create new lines before and after, fusion of sibling contents to the
-                // current node and removing it
-                if(typeof(prevSibling) != "undefined"){
-                    textBeforeCursor = prevSibling.textContent;
-                    prevSibling.parentNode.removeChild(prevSibling);
-                }
-                if(typeof(nextSibling) != "undefined"){
-                    textAfterCursor = nextSibling.textContent;
-                    nextSibling.parentNode.removeChild(nextSibling);
-                }
-                // will set the new cursor position
-                let endPos = 0;
-                // last impacted node for a copy-paste (for several lines)
-                let lastTargetNode = refNode;
-
-                if(pasted_data_split.length == 1){
-                    refNode.textContent = textBeforeCursor + pasted_data_split[0] + textAfterCursor;
-                    endPos = String(textBeforeCursor + pasted_data_split[0]).length;
-                }
-                else{
-                    // store resulting firstLine & lastLine contents regarding cursor position
-                    let firstLine = textBeforeCursor + pasted_data_split[0];
-                    let lastLine = pasted_data_split[pasted_data_split.length -1] + textAfterCursor;
-                    let nextNodesContents = new Array();
-
-                    for(var j=0; j < pasted_data_split.length; j++)
-                    {
-                        var lineContent = pasted_data_split[j];
-                        if(j == 0)
-                            lineContent = firstLine;
-                        if(j == pasted_data_split.length-1)
-                            lineContent = lastLine;
-                        nextNodesContents.push(lineContent);
-                    }
-                    // get length of last pasted line to set new caret position
-                    endPos = String(pasted_data_split[pasted_data_split.length-1]).length;
-
-                    refNode.textContent = nextNodesContents[nextNodesContents.length-1];
-                    lastTargetNode = refNode;
-
-                    nextNodesContents = nextNodesContents.reverse();
-
-                    for(var k=1; k < nextNodesContents.length; k++)
-                    {
-                        //  for any other line, we add a div and set this content
-                        var prevLineDiv = document.createElement("div");
-                        prevLineDiv.textContent = nextNodesContents[k];
-                        // add the new line as a next neighbor of current div:
-                        refNode = diplomaticLines.insertBefore(prevLineDiv, refNode);
-                    }
-                }
-                // set the caret position right after the pasted content:
-
-                if(typeof(lastTargetNode.childNodes[0]) != "undefined")
-                {
-                    let textNode = lastTargetNode.childNodes[0];
-                    cursor.setStart(textNode, endPos);
-                }
-
-            } else {
-                // not sure if this can actually happen in firefox/chrome?!
-                pastedData = "";
-                // so we do nothing; keeping original content
-            }
-
-            // Stop the data from actually being pasted
-            //  without it will paste the native copied text after "content"
+            // the browser must not paste the text a second time
             e.stopPropagation();
             e.preventDefault();
+            const sel = window.getSelection();
+            if (!sel.rangeCount) return;
+            this.insertPastedText(sel, e.clipboardData.getData("text/plain"));
             this.constrainLineNumber();
+        },
+
+        /**
+         * Replace the selection by text with one or more lines. The elements of the lines
+         * are kept, because they contain the highlights of the annotations.
+         */
+        insertPastedText(sel, text) {
+            const cursor = sel.getRangeAt(0);
+            cursor.deleteContents();
+
+            const { startContainer } = cursor;
+            const isText = startContainer.nodeType === Node.TEXT_NODE;
+            let line = (isText ? startContainer.parentNode : startContainer)
+                .closest("#diplomatic-lines > div");
+            if (!line) {
+                // several lines were selected: join the rest of the first and the last one
+                line = document.createElement("div");
+                cursor.insertNode(line);
+                const first = line.previousSibling;
+                const last = line.nextSibling;
+                if (first) {
+                    line.append(...first.childNodes);
+                    first.remove();
+                }
+                cursor.selectNodeContents(line);
+                cursor.collapse(false);
+                if (last) {
+                    line.append(...last.childNodes);
+                    last.remove();
+                }
+            }
+            line.querySelectorAll("br").forEach((br) => br.remove());
+
+            const newLines = text.split("\n");
+            const lastText = newLines.pop();
+            if (newLines.length) {
+                // the text before the cursor moves to the first of the new lines
+                const before = document.createRange();
+                before.setStart(line, 0);
+                before.setEnd(cursor.startContainer, cursor.startOffset);
+                const head = before.extractContents();
+                // a highlight around the cursor was split, the copy needs its annotation, too
+                head.querySelectorAll(".r6o-annotation").forEach((span) => {
+                    if (!span.annotation) {
+                        span.annotation = line.querySelector(
+                            `.r6o-annotation[data-id="${span.dataset.id}"]`
+                        )?.annotation;
+                    }
+                });
+                newLines.forEach((newText, i) => {
+                    const div = document.createElement("div");
+                    if (i === 0) div.append(head);
+                    div.append(newText);
+                    line.before(div);
+                });
+            }
+            let { startContainer: node, startOffset: offset } = cursor;
+            if (node.nodeType !== Node.TEXT_NODE) {
+                node = document.createTextNode("");
+                offset = 0;
+                cursor.insertNode(node);
+            }
+            node.insertData(offset, lastText);
+            sel.collapse(node, offset + lastText.length);
         },
 
         handleCopy(event) {
@@ -1223,12 +1234,15 @@ export default {
         },
 
         async bulkUpdate() {
-            var toUpdate = this.updatedLines.length;
-            if(toUpdate) {
-                await this.$store.dispatch("transcriptions/bulkUpdate", this.updatedLines);
-                this.updatedLines = [];
-            }
-            return toUpdate;
+            if (!this.updatedLines.length) return false;
+            const saved = await this.$store.dispatch("transcriptions/bulkUpdate", {
+                lines: this.updatedLines,
+                // the positions of the highlighted annotations are saved by this panel,
+                // the server moves all others
+                keepAnnotations: this.isRegionsModeEnabled ? [] : [...this.shownAnnotations],
+            });
+            this.updatedLines = [];
+            return saved;
         },
 
         async bulkCreate() {

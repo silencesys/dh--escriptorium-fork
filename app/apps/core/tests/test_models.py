@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from easy_thumbnails.files import get_thumbnailer
 from easy_thumbnails.models import Thumbnail
@@ -644,6 +645,30 @@ class DocumentPartTestCase(CoreFactoryTransactionTestCase):
             os.remove(filepath)
 
 
+class DocumentPartRotateTestCase(CoreFactoryTestCase):
+    def test_rotate_keeps_a_long_name_within_max_length(self):
+        max_length = DocumentPart._meta.get_field('image').max_length
+        with self.factory.make_asset_file() as img:
+            # the storage truncates the uploaded name to exactly max_length
+            part = self.factory.make_part(image=SimpleUploadedFile(
+                name='a' * 150 + '.png', content=img.read(), content_type='image/png'))
+        self.assertEqual(len(part.image.name), max_length)
+
+        with patch('core.models.generate_part_thumbnails'):
+            part.rotate(90)
+        part.refresh_from_db()
+        self.assertLessEqual(len(part.image.name), max_length)
+        self.assertTrue(part.image.name.endswith('_rot90.png'), part.image.name)
+        self.assertTrue(os.path.exists(part.image.path))
+
+        # rotating again replaces the suffix
+        with patch('core.models.generate_part_thumbnails'):
+            part.rotate(90)
+        part.refresh_from_db()
+        self.assertTrue(part.image.name.endswith('_rot180.png'), part.image.name)
+        self.assertLessEqual(len(part.image.name), max_length)
+
+
 class DocumentPartTranscribeTaskTestCase(CoreFactoryTestCase):
     """Transcribing a page that has no lines segments it first (#1178)."""
 
@@ -661,7 +686,8 @@ class DocumentPartTranscribeTaskTestCase(CoreFactoryTestCase):
 
         self.assertEqual([t.task for t in tasks], ['core.tasks.segment', 'core.tasks.transcribe'])
         segment = tasks[0].kwargs
-        self.assertEqual(segment['steps'], 'both')
+        # segment() then picks the steps itself
+        self.assertTrue(segment['only_missing'])
         # the recognition model is not a segmentation model
         self.assertNotIn('model_pk', segment)
         self.assertEqual(tasks[1].kwargs['model_pk'], self.model.pk)

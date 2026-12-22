@@ -48,7 +48,6 @@ const actions = {
             await dispatch("document/confirmOverwriteWarning", null, {
                 root: true,
             });
-            commit("setSelectedParts", []);
             commit("setLoading", { key: "images", loading: false });
         } catch (error) {
             commit("setLoading", { key: "images", loading: false });
@@ -328,7 +327,6 @@ const actions = {
             await dispatch("document/handleSubmitAlign", null, {
                 root: true,
             });
-            commit("setSelectedParts", []);
             commit("setLoading", { key: "images", loading: false });
         } catch (error) {
             commit("setLoading", { key: "images", loading: false });
@@ -344,7 +342,6 @@ const actions = {
             await dispatch("document/handleSubmitExport", null, {
                 root: true,
             });
-            commit("setSelectedParts", []);
             commit("setLoading", { key: "images", loading: false });
         } catch (error) {
             commit("setLoading", { key: "images", loading: false });
@@ -400,7 +397,6 @@ const actions = {
                 root: true,
             });
             if (rootState?.forms?.segment?.overwrite !== true) {
-                commit("setSelectedParts", []);
                 commit("setLoading", { key: "images", loading: false });
             }
         } catch (error) {
@@ -452,7 +448,6 @@ const actions = {
             await dispatch("document/handleSubmitTranscribe", null, {
                 root: true,
             });
-            commit("setSelectedParts", []);
             commit("setLoading", { key: "images", loading: false });
         } catch (error) {
             commit("setLoading", { key: "images", loading: false });

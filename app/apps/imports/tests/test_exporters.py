@@ -204,6 +204,25 @@ class ExportersTestCase(CoreFactoryTestCase):
             open(f"{SAMPLES_DIR}/text_export_full.txt").read(),
         )
 
+    def test_text_exporter_parts_with_same_order(self):
+        # this can happen if images are imported at the same time
+        DocumentPart.objects.filter(pk__in=self.all_parts_pks).update(order=0)
+        exporter = TextExporter(
+            self.all_parts_pks,
+            self.all_regions_types,
+            self.include_images,
+            False,
+            *self.params,
+        )
+        exporter.render()
+
+        # both parts have the same title now
+        expected = open(f"{SAMPLES_DIR}/text_export_full.txt").read()
+        self.assertEqual(
+            open(exporter.filepath).read(),
+            expected.replace("Element 2", "Element 1"),
+        )
+
     def test_text_exporter_render_only_one_part(self):
         parts_pk = [self.part.pk]
         exporter = TextExporter(

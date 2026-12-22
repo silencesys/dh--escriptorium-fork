@@ -48,3 +48,51 @@ describe("Segmenter region color fallback", () => {
         expect(colorFor(undefined)).toBe("#808080");
     });
 });
+
+describe("Segmenter of a closed panel", () => {
+    const makeSegmenter = ({ width, height }) => {
+        const view = { viewSize: "initial", zoom: 1, scale: jest.fn() };
+        global.paper = { view };
+        const segmenter = Object.create(Segmenter.prototype);
+        segmenter.scale = 1;
+        segmenter.img = {
+            naturalWidth: 100,
+            getBoundingClientRect: () => ({ width, height }),
+        };
+        segmenter.applyRegionMode = jest.fn();
+        return { segmenter, view };
+    };
+
+    afterEach(() => {
+        delete global.paper;
+    });
+
+    it("keeps the view while the image is hidden", () => {
+        const { segmenter, view } = makeSegmenter({ width: 0, height: 0 });
+        segmenter.refresh();
+        expect(view.viewSize).toBe("initial");
+        expect(view.scale).not.toHaveBeenCalled();
+    });
+
+    it("does not change the view of the next segmenter after destroy", () => {
+        const { segmenter, view } = makeSegmenter({ width: 200, height: 100 });
+        segmenter.events = document.createElement("div");
+        // jsdom ignores the signal, so only check that all listeners use it
+        const listen = jest.spyOn(document, "addEventListener").mockImplementation();
+        segmenter.newUiEnabled = true;
+        segmenter.bindGlobalEvents();
+        const signals = listen.mock.calls.map(([, , options]) => options.signal);
+        listen.mockRestore();
+        expect(signals).toHaveLength(3);
+
+        segmenter.refresh();
+        expect(view.viewSize).toEqual([200, 100]);
+
+        view.viewSize = "next";
+        segmenter.destroy();
+        segmenter.refresh();
+        expect(view.viewSize).toBe("next");
+
+        expect(signals.every((signal) => signal.aborted)).toBe(true);
+    });
+});

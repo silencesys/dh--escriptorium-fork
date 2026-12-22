@@ -26,8 +26,8 @@ A web app to transcribe, annotate and publish historical documents, built on
 | `docker-compose.yml` | Local stack: web, channelserver (daphne), Celery workers per queue (`celery-jvm`, for text alignment, only in the override example), Postgres, Redis, nginx |
 
 Stack: Python 3.12, Django 5.2 LTS, DRF, Channels, Celery, Postgres 15,
-Redis, optional Elasticsearch 7.17. Front built with webpack; CI builds it with
-**Node 12**, so don't use syntax or packages that need a newer Node.
+Redis, optional Elasticsearch 7.17. Front built with webpack, on the Node
+version of the `Dockerfile`: don't use syntax or packages that need a newer one.
 
 ## Commands
 
@@ -134,6 +134,12 @@ run eagerly). End-to-end tests: `e2e/run.sh`, see `e2e/README.md`.
   store, not ad-hoc `fetch`/axios calls in components.
 - Accessibility: icon-only buttons need an accessible name (`aria-label` or
   `title`); form fields need labels. The e2e suite relies on them.
+- **i18n**: mark the texts of Vue components for translation with
+  `v-translate` (the content of an element) or `$gettext("...")` (attributes,
+  scripts). `npm run gettext:extract` (needs GNU gettext) updates
+  `front/src/translations/template.pot` and the catalogs `de.po` and `fr.po`;
+  the builds compile them. Only components mounted after `gettextReady`
+  (`front/src/translations/index.js`) can use them.
 - Add or update a Jest test in `front/tests/unit/` for component logic.
 - Don't commit `front/dist/` or bump `package-lock.json` unless the change is
   about dependencies.
@@ -168,6 +174,12 @@ run eagerly). End-to-end tests: `e2e/run.sh`, see `e2e/README.md`.
   commit.
 - The MR description says what changed, why, how it was tested, and links
   the issue (`Closes #123`).
+- **Every bug fix or UI improvement MR shows the change** in its description:
+  screenshots before and after, or a GIF when it is about an interaction
+  (drag, keyboard, animation). Take the "before" on `develop`, prior to
+  fixing. If nothing is visible in the interface, show the error or output
+  before and after instead. Use test data only (no real user data), and
+  upload the images to the MR: don't commit them.
 - **Always flag what impacts a production instance** in a dedicated section
   of the MR description (e.g. `## Upgrade notes`): database migrations
   (and how long they may take on a large database), new or changed

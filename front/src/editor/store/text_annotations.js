@@ -7,10 +7,7 @@ export const initialState = () => ({
 
 export const mutations = {
     set(state, annotations) {
-        assign(
-            state.all,
-            annotations.map((r) => ({ ...r, loaded: true })),
-        );
+        state.all = annotations.map((r) => ({ ...r, loaded: true }));
     },
     append(state, annotation) {
         state.all.push({ ...annotation, loaded: false });
@@ -35,20 +32,29 @@ export const mutations = {
 
 export const actions = {
     async fetch({ commit, rootState }) {
+        commit("reset");
+        const part = rootState.parts.pk;
+        const transcription = rootState.transcriptions.selectedTranscription;
         let next = true,
             page = 1;
         let data = [];
         while (next) {
             let resp = await api.retrieveTextAnnotations(
                 rootState.document.id,
-                rootState.parts.pk,
-                rootState.transcriptions.selectedTranscription,
+                part,
+                transcription,
                 page,
             );
             page = page + 1;
             data.push(...resp.data.results);
             next = resp.data.next;
         }
+        // the page or the transcription layer was changed in the meantime
+        if (
+            part !== rootState.parts.pk ||
+            transcription !== rootState.transcriptions.selectedTranscription
+        )
+            return [];
         commit("set", data);
         return data;
     },
@@ -69,7 +75,7 @@ export const actions = {
     async update({ rootState }, annotation) {
         const resp = await api.updateTextAnnotation(
             rootState.document.id,
-            rootState.parts.pk,
+            annotation.part, // the page may have changed since the edit
             annotation.id,
             annotation,
         );
@@ -78,11 +84,16 @@ export const actions = {
     },
 
     async delete({ commit, rootState }, annotationPk) {
-        await api.deleteTextAnnotation(
-            rootState.document.id,
-            rootState.parts.pk,
-            annotationPk,
-        );
+        try {
+            await api.deleteTextAnnotation(
+                rootState.document.id,
+                rootState.parts.pk,
+                annotationPk,
+            );
+        } catch (err) {
+            // already deleted with its text, which was changed in the line dialog
+            if (err.response?.status !== 404) throw err;
+        }
         commit("remove", annotationPk);
     },
 };

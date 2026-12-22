@@ -85,6 +85,7 @@ from api.serializers import (
     VirtualCollectionItemSerializer,
     VirtualCollectionSerializer,
 )
+from core.annotations import join_text_annotations
 from core.merger import MAX_MERGE_SIZE, merge_lines
 from core.models import (
     AlreadyProcessingException,
@@ -594,6 +595,9 @@ class DocumentViewSet(ModelViewSet):
 
         for doc_import in document.documentimport_set.all():
             doc_import.cancel(revoke_task=False, username=request.user.username)  # We already revoked the Celery task
+
+        if any(report.method == 'core.tasks.align' for report in reports):
+            document.cancel_alignment(revoke_task=False, username=request.user.username)
 
         return Response({
             'status': 'canceled',
@@ -1210,7 +1214,10 @@ class PartViewSet(DocumentPermissionMixin, ModelViewSet):
     @action(detail=True, methods=['post'])
     def recalculate_ordering(self, request, document_pk=None, pk=None):
         document_part = self.get_object()
-        document_part.recalculate_ordering()
+        with transaction.atomic():
+            # see LineViewSet.lock_part
+            DocumentPart.objects.select_for_update().get(pk=document_part.pk)
+            document_part.recalculate_ordering()
         serializer = LineOrderSerializer(document_part.lines.all(), many=True)
         return Response({'status': 'done', 'lines': serializer.data}, status=200)
 
@@ -1554,8 +1561,14 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
         serializer = DetailedLineSerializer(qs, many=True)
         return serializer.data
 
+    def lock_part(self):
+        # A line which is deleted by another request before it is saved here would be created again.
+        DocumentPart.objects.select_for_update().get(pk=self.get_authorised_part().pk)
+
     @action(detail=False, methods=['put'])
+    @transaction.atomic
     def bulk_update(self, request, document_pk=None, part_pk=None):
+        self.lock_part()
         lines = request.data.get("lines")
         qs = self.get_queryset().filter(pk__in=[line['pk'] for line in lines])
         serializer = LineSerializer(qs, data=lines, partial=True, many=True)
@@ -1564,7 +1577,9 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
         return Response({'status': 'ok', 'lines': serializer.data}, status=200)
 
     @action(detail=False, methods=['post'])
+    @transaction.atomic
     def bulk_delete(self, request, document_pk=None, part_pk=None):
+        self.lock_part()
         deleted_lines = request.data.get("lines")
         # get_queryset() confines this to the part named in the URL
         qs = self.get_queryset().filter(pk__in=deleted_lines)
@@ -1584,6 +1599,7 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
         if len(original_lines) > MAX_MERGE_SIZE:
             return Response(dict(status='error', error=f"Can't merge more than {MAX_MERGE_SIZE} lines"), status=status.HTTP_400_BAD_REQUEST)
 
+        self.lock_part()
         lines = list(self.get_queryset().filter(pk__in=original_lines))
         if not lines:
             return Response(dict(status='error', error=_("None of the requested lines were found.")), status=status.HTTP_404_NOT_FOUND)
@@ -1597,6 +1613,7 @@ class LineViewSet(DocumentPermissionMixin, ModelViewSet):
 
         merged_line_json = merge_lines(lines)
         created_json = self._bulk_create_helper([merged_line_json])
+        join_text_annotations(created_json[0]['pk'], merged_line_json['transcriptions'])
         for line in lines:
             line.delete()
 
@@ -1686,6 +1703,20 @@ class LineTranscriptionViewSet(DocumentPermissionMixin, ModelViewSet):
 
         return Response({'status': 'ok', 'lines': serializer.data}, status=200)
 
+    @extend_schema(
+        request=inline_serializer(
+            name='BulkUpdateLineTranscriptionsRequest',
+            fields={
+                'lines': LineTranscriptionSerializer(many=True),
+                'keep_annotations': ListField(child=IntegerField(), required=False),
+            },
+        ),
+        responses=LineTranscriptionSerializer(many=True),
+        description="Update several line transcriptions of the part. The text annotations "
+                    "of a line follow its text, and those whose text is erased are deleted. "
+                    "`keep_annotations` lists the pks of text annotations which are left "
+                    "alone, for a client which saves their new positions itself.",
+    )
     @action(detail=False, methods=['PUT'])
     def bulk_update(self, request, document_pk=None, part_pk=None, pk=None):
         lines = request.data.get('lines')
@@ -1693,12 +1724,18 @@ class LineTranscriptionViewSet(DocumentPermissionMixin, ModelViewSet):
                                                   for line in lines):
             return Response({'lines': ['A list of objects, each with a "pk", is required.']},
                             status=status.HTTP_400_BAD_REQUEST)
+        keep_annotations = request.data.get('keep_annotations', [])
+        if not isinstance(keep_annotations, list) or not all(
+                type(pk) is int for pk in keep_annotations):
+            return Response({'keep_annotations': ['A list of pks is required.']},
+                            status=status.HTTP_400_BAD_REQUEST)
+        context = {**self.get_serializer_context(), 'keep_annotations': keep_annotations}
         response = []
         errors = []
         for line in lines:
             # scoped to the part in the URL
             lt = get_object_or_404(self.get_queryset(), pk=line["pk"])
-            serializer = self.get_serializer(lt, data=line, partial=True)
+            serializer = self.get_serializer(lt, data=line, partial=True, context=context)
 
             if serializer.is_valid():
                 try:

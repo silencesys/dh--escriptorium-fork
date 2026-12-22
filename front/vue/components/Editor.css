@@ -22,7 +22,10 @@ div.escr-editor-tabcontent .marginless.row {
     gap: 0;
     padding: 0;
 }
-div.escr-editor-tabcontent .marginless.row div.col.panel:not(:first-of-type) {
+div.escr-editor-tabcontent .editor-panel {
+    display: contents;
+}
+div.escr-editor-tabcontent .editor-panel:not(:first-of-type) div.col.panel {
     border-left: 4px solid var(--text1);
 }
 #escriptorium div.escr-editor-tabcontent .col.panel {
