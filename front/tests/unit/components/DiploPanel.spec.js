@@ -12,17 +12,24 @@ describe("DiploPanel text annotations", () => {
     });
 
     it("only deletes annotations whose highlighted text was erased", () => {
-        document.body.innerHTML = '<span class="r6o-annotation" data-id="1">a</span>';
+        document.body.innerHTML =
+            '<div data-line-pk="5"><span class="r6o-annotation" data-id="1">a</span></div>';
         const ctx = {
-            $refs: { saveNotif: document.createElement("div") },
+            $refs: { saveNotif: document.createElement("div"), diplomaticLines: document.body },
             updatedLines: [],
             addToList: jest.fn(),
             removeEmptyHighlights: jest.fn(),
             bulkUpdate: () => Promise.resolve(0),
             bulkCreate: jest.fn(),
-            // 1 is still there, 2 was erased, 3 could not be highlighted
-            allTextAnnotations: [{ pk: 1 }, { pk: 2 }, { pk: 3 }],
-            shownAnnotations: new Set([1, 2]),
+            // 1 is still there, 2 was erased, 3 could not be highlighted,
+            // the line of 4 was joined or deleted
+            allTextAnnotations: [
+                { pk: 1, start_line: 5 },
+                { pk: 2, start_line: 5 },
+                { pk: 3, start_line: 5 },
+                { pk: 4, start_line: 6 },
+            ],
+            shownAnnotations: new Set([1, 2, 4]),
             deleteTextAnnotation: jest.fn(),
         };
         methods.save.call(ctx);
@@ -49,6 +56,35 @@ describe("DiploPanel text annotations", () => {
         await handlers.createAnnotation({ id: "#temporary", target: { selector: [] } });
         expect(calls).toEqual([["remove", "#temporary"], ["add", 7]]);
         expect(ctx.shownAnnotations.has(7)).toBe(true);
+    });
+
+    it("uses the order of the lines in the panel for the positions", async () => {
+        // line 3 was joined from two lines and is not at its place yet
+        document.body.innerHTML =
+            '<div data-line-pk="1">first</div><div data-line-pk="2">second</div>' +
+            '<div data-line-pk="3">joined line</div>';
+        const added = [];
+        const ctx = {
+            $refs: { diplomaticLines: document.body },
+            legacyModeEnabled: false,
+            annotationTaxonomies: { text: [] },
+            // the server already has line 3 before line 2
+            fetchTextAnnotations: async () => [{
+                pk: 7, start_line: 3, start_offset: 7, end_line: 3, end_offset: 99,
+                as_w3c: { target: { selector: { start: 12, end: 16 } } },
+            }],
+            anno: { addAnnotation: (a) => added.push(a), getAnnotations: () => added },
+            removeEmptyHighlights: jest.fn(),
+            getTextPosition: methods.getTextPosition,
+            getAPIAnnotationBody: () => ({}),
+        };
+        await methods.loadAnnotations.call(ctx);
+        expect(added[0].target.selector).toEqual(
+            { type: "TextPositionSelector", start: 18, end: 22 },
+        );
+        expect(methods.getAPITextAnnotationBody.call(ctx, {}, { start: 18, end: 22 })).toEqual(
+            { start_line: 3, start_offset: 7, end_line: 3, end_offset: 11 },
+        );
     });
 
     it("saves the whole range of an annotation which contains another one", () => {
@@ -128,6 +164,10 @@ describe("DiploPanel text annotations", () => {
         afterAction({ type: "transcriptions/updateContent" });
         await new Promise((resolve) => setTimeout(resolve));
         expect(calls).toEqual(["save", "load"]);
+        afterAction({ type: "lines/merge" });
+        afterAction({ type: "lines/bulkDelete" });
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(calls.length).toBe(6);
     });
 
     it("removes the empty highlight at the end of the previous line", () => {

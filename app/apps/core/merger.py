@@ -7,6 +7,7 @@ from django.db.models import prefetch_related_objects
 from shapely.geometry import LineString, Polygon
 
 from api.serializers import DetailedLineSerializer
+from core.annotations import utf16_length
 from core.models import Block, Line
 
 __all__ = ['merge_lines', 'MAX_MERGE_SIZE']
@@ -99,7 +100,14 @@ def merge_transcriptions(ordered_lines: List[Line]) -> List[Dict[str, Any]]:
         actual = [t.content for t in line_transcriptions if t is not None]
         joined_content = separator.join(actual)
 
-        json = dict(transcription=transcription.pk, content=joined_content, )
+        # where the text of each line starts in the joined text, for its annotations
+        lengths = [utf16_length(content) for content in actual]
+        separator = (utf16_length(joined_content) - sum(lengths)) // max(len(actual) - 1, 1)
+        offsets = {}
+        for i, lt in enumerate(filter(None, line_transcriptions)):
+            offsets[lt.line_id] = sum(lengths[:i]) + i * max(separator, 0)
+
+        json = dict(transcription=transcription.pk, content=joined_content, offsets=offsets)
         result.append(json)
 
     return result

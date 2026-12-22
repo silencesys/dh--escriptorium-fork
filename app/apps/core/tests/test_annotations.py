@@ -7,7 +7,9 @@ from django.urls import reverse
 from core.annotations import _OffsetMap
 from core.models import (
     AnnotationTaxonomy,
+    Line,
     LineTranscription,
+    Script,
     TextAnnotation,
     Transcription,
 )
@@ -178,3 +180,87 @@ class TextAnnotationPositionsTestCase(CoreFactoryTestCase):
         self.lts[0].save()
         selector = self.annotation.as_w3c()['target']['selector']
         self.assertEqual((selector['start'], selector['end']), (8, 13))
+
+    def delete_lines(self, *lines):
+        resp = self.client.post(
+            reverse('api:line-bulk-delete', kwargs={
+                'document_pk': self.document.pk, 'part_pk': self.part.pk}),
+            {'lines': [self.lines[line].pk for line in lines]}, content_type='application/json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+
+    def assertRange(self, annotation, start_line, start, end_line, end):
+        annotation.refresh_from_db()
+        self.assertEqual(
+            (annotation.start_line, annotation.start_offset, annotation.end_line, annotation.end_offset),
+            (self.lines[start_line], start, self.lines[end_line], end))
+
+    def test_delete_first_line(self):
+        annotation = self.annotate(0, 6, 4, end_line=2)
+        self.delete_lines(0)
+        self.assertRange(annotation, 1, 0, 2, 4)
+
+    def test_delete_last_line(self):
+        annotation = self.annotate(0, 6, 4, end_line=2)
+        self.delete_lines(2)
+        self.assertRange(annotation, 0, 6, 1, len('The quick fox'))
+
+    def test_delete_several_lines(self):
+        annotation = self.annotate(0, 6, 4, end_line=2)
+        inside = self.annotate(0, 0, 5)
+        self.delete_lines(0, 2)
+        self.assertRange(annotation, 1, 0, 1, len('The quick fox'))
+        self.assertPosition(4, 9)
+        self.assertFalse(TextAnnotation.objects.filter(pk=inside.pk).exists())
+
+    def test_delete_line_without_remaining_text(self):
+        annotation = self.annotate(0, 6, 4, end_line=1)
+        self.edit('')
+        self.delete_lines(0)
+        self.assertFalse(TextAnnotation.objects.filter(pk=annotation.pk).exists())
+
+    def test_delete_single_line(self):
+        annotation = self.annotate(0, 6, 4, end_line=1)
+        resp = self.client.delete(reverse('api:line-detail', kwargs={
+            'document_pk': self.document.pk, 'part_pk': self.part.pk, 'pk': self.lines[0].pk}))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertRange(annotation, 1, 0, 1, 4)
+
+    def test_delete_with_queryset(self):
+        annotation = self.annotate(0, 6, 4, end_line=2)
+        self.part.lines.filter(pk=self.lines[2].pk).delete()
+        self.assertRange(annotation, 0, 6, 1, len('The quick fox'))
+
+    def merge_lines(self, rtl=False):
+        self.document.main_script = Script.objects.create(
+            name='test', text_direction='horizontal-rl' if rtl else 'horizontal-lr')
+        self.document.save()
+        self.part.blocks.all().delete()
+        for i, line in enumerate(self.part.lines.order_by('order')):
+            line.baseline = [[60 * i, 0], [60 * i + 50, 0]]
+            line.save()
+        resp = self.client.post(
+            reverse('api:line-merge', kwargs={'document_pk': self.document.pk, 'part_pk': self.part.pk}),
+            {'lines': [line.pk for line in self.lines[1:]]}, content_type='application/json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.lines.append(Line.objects.get(pk=resp.json()['lines']['created']['pk']))
+
+    def test_merge_lines(self):
+        ends_in_first = self.annotate(0, 6, 3, end_line=1)
+        across = self.annotate(1, 10, 4, end_line=2)
+        in_last = self.annotate(2, 0, 4)
+        other_layer = self.annotate(1, 4, 9, transcription=self.make_other_layer())
+        self.merge_lines()
+        # the new line is 'The quick fox last line'
+        self.assertRange(self.annotation, 3, 4, 3, 9)
+        self.assertRange(ends_in_first, 0, 6, 3, 3)
+        self.assertRange(across, 3, 10, 3, 18)
+        self.assertRange(in_last, 3, 14, 3, 18)
+        # no text in this layer
+        self.assertFalse(TextAnnotation.objects.filter(pk=other_layer.pk).exists())
+
+    def test_merge_lines_right_to_left(self):
+        across = self.annotate(1, 10, 4, end_line=2)
+        self.merge_lines(rtl=True)
+        # the new line is 'last line The quick fox'
+        self.assertRange(self.annotation, 3, 14, 3, 19)
+        self.assertRange(across, 3, 4, 3, 20)
