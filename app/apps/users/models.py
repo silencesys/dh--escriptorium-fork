@@ -5,6 +5,8 @@ from datetime import date, datetime, timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, Group
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import models
 from django.db.models import Q, Sum
 from django.urls import reverse
@@ -255,6 +257,13 @@ class Invitation(models.Model):
         }
         self.send_email((self.recipient_email,), context)
 
+    def get_reply_to(self):
+        try:
+            validate_email(self.sender.email)
+        except ValidationError:
+            return None
+        return [self.sender.email]
+
     def send_email(self, to, context):
         send_email(
             'users/email/invitation_subject.txt',
@@ -262,7 +271,8 @@ class Invitation(models.Model):
             'users/email/invitation_html.html',
             to,
             context=context,
-            result_interface=('users', 'Invitation', self.id))
+            result_interface=('users', 'Invitation', self.id),
+            reply_to=self.get_reply_to())
 
     def email_sent(self):
         if self.workflow_state < self.STATE_SENT:
