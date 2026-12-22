@@ -78,39 +78,78 @@ class TrainingFileMixin:
         self.assertEqual(model.file_size, len(b'model'))
         self.assertFalse(model.training)
 
-    def test_failed_training_leaves_no_file(self):
-        self.trainer.fit.side_effect = self.fit_segmentation.side_effect = RuntimeError('failed')
-        model = self.make_model()
-        try:
-            self.train(model)
-        except RuntimeError:
-            pass  # segtrain raises it again
-        model.refresh_from_db()
-        self.assertFalse(model.file)
-        self.assertFalse(model.training)
-
-    def test_training_an_existing_model_keeps_its_file(self):
-        self.trainer.fit.side_effect = self.fit_segmentation.side_effect = RuntimeError('failed')
-        model = self.make_model()
-        model.file.save('base.safetensors', ContentFile(b'base'))
-        name = model.file.name
+    def fail(self, model, error):
+        self.trainer.fit.side_effect = self.fit_segmentation.side_effect = error
         with patch('core.tasks.detect_model_architecture'):
             try:
                 self.train(model)
-            except RuntimeError:
-                pass
+            except type(error):
+                pass  # segtrain raises it again
+
+    def make_model_with_file(self):
+        model = self.make_model()
+        model.file.save('base.safetensors', ContentFile(b'base'))
+        return model
+
+    def assertKept(self, model):
+        name = model.file.name or ''
         model.refresh_from_db()
         self.assertEqual(model.file.name, name)
-        self.assertTrue(os.path.isfile(os.path.join(settings.MEDIA_ROOT, name)))
+        self.assertFalse(model.training)
+        if name:
+            with open(os.path.join(settings.MEDIA_ROOT, name), 'rb') as file:
+                self.assertEqual(file.read(), b'base')
 
-    def test_model_which_did_not_converge_stays_deleted(self):
-        self.trainer.fit.side_effect = self.fit_segmentation.side_effect = DidNotConverge
-        self.train(self.make_model())
-        self.assertFalse(OcrModel.objects.exists())
+    def test_new_model_is_deleted(self):
+        for error in (RuntimeError('failed'), DidNotConverge()):
+            with self.subTest(error=error):
+                self.fail(self.make_model(), error)
+                self.assertFalse(OcrModel.objects.exists())
+
+    def test_new_model_is_kept_for_a_retry(self):
+        model = self.make_model()
+        self.fail(model, MemoryError())
+        self.assertKept(model)
+
+    def test_finished_epochs_are_kept(self):
+        model = self.make_model()
+        model.new_version(file='checkpoint_epoch=0.ckpt')
+        model.save()
+        self.fail(model, RuntimeError('failed'))
+        self.assertKept(model)
+
+    def test_existing_model_is_kept(self):
+        for error in (RuntimeError('failed'), DidNotConverge()):
+            with self.subTest(error=error):
+                model = self.make_model_with_file()
+                self.fail(model, error)
+                self.assertKept(model)
+
+    def test_only_an_unchanged_copy_is_deleted(self):
+        base = self.make_model_with_file()
+        for error in (RuntimeError('failed'), DidNotConverge()):
+            with self.subTest(error=error):
+                copy = base.clone_for_training(self.document.owner)
+                self.fail(copy, error)
+                self.assertEqual(OcrModel.objects.get(), base)
+                self.assertKept(base)
+        copy = base.clone_for_training(self.document.owner)
+        with open(base.file.path, 'wb') as file:
+            file.write(b'trained again')
+        self.fail(copy, DidNotConverge())
+        self.assertKept(copy)
 
 
 class RecognitionTrainingFileTestCase(TrainingFileMixin, CoreFactoryTestCase):
     job = OcrModel.MODEL_JOB_RECOGNIZE
+
+    def test_not_enough_lines(self):
+        self.parts[0].lines.all().delete()
+        self.train(self.make_model())
+        self.assertFalse(OcrModel.objects.exists())
+        model = self.make_model_with_file()
+        self.train(model)
+        self.assertKept(model)
 
 
 class SegmentationTrainingFileTestCase(TrainingFileMixin, CoreFactoryTestCase):

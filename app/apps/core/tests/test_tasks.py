@@ -159,8 +159,7 @@ class TasksTestCase(CoreFactoryTestCase):
         self.assertFalse(build_dataset.called)
         message = notify.call_args.args[0]
         self.assertIn('at least 10 transcribed lines, it got 9', message)
-        model.refresh_from_db()
-        self.assertFalse(model.training)
+        self.assertFalse(OcrModel.objects.filter(pk=model.pk).exists())
 
     @patch('core.tasks.send_event')
     def test_training_again_after_the_first_epoch(self, send_event):
