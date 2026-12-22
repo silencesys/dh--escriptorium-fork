@@ -9,11 +9,14 @@ import tempfile
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
+from django.test.client import BOUNDARY, MULTIPART_CONTENT, encode_multipart
 from django.urls import reverse
 from django.utils import timezone
+from easy_thumbnails.files import get_thumbnailer
 
 from core.models import (
     AnnotationComponent,
@@ -965,6 +968,39 @@ class PartViewSetTestCase(CoreFactoryTestCase):
             self.assertEqual(resp.status_code, 200, resp.content)
         self.part.refresh_from_db()
         self.assertEqual((self.part.name, self.part.comments), ('renamed', 'a note'))
+
+    def patch_part(self, data):
+        self.client.force_login(self.user)
+        uri = reverse('api:part-detail',
+                      kwargs={'document_pk': self.part.document.pk, 'pk': self.part.pk})
+        return self.client.patch(uri, encode_multipart(BOUNDARY, data), content_type=MULTIPART_CONTENT)
+
+    @patch('core.models.DocumentPart.task')
+    def test_update_image(self, mock_task):
+        content = self.factory.make_image_file().read()
+        resp = self.patch_part({'image': SimpleUploadedFile('new.png', content)})
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.image_file_size, len(content))
+        self.assertEqual(self.part.original_filename, 'new.png')
+        self.assertIsNotNone(get_thumbnailer(self.part.image).get_existing_thumbnail(
+            settings.THUMBNAIL_ALIASES['']['card']))
+        mock_task.assert_called_once_with('convert', user_pk=self.user.pk)
+
+    @patch('core.models.DocumentPart.tasks_finished', return_value=False)
+    def test_update_image_while_processing(self, mock_finished):
+        old_image = self.part.image.name
+        resp = self.patch_part({'image': SimpleUploadedFile('new.png', self.factory.make_image_file().read())})
+        self.assertEqual(resp.status_code, 400)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.image.name, old_image)
+
+    def test_image_file_size_is_read_only(self):
+        # it counts for the disk quota
+        size = self.part.image_file_size
+        self.assertEqual(self.patch_part({'image_file_size': 1}).status_code, 200)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.image_file_size, size)
 
     def test_move(self):
         self.client.force_login(self.user)

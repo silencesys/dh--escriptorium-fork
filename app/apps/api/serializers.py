@@ -716,7 +716,7 @@ class DocumentPartMetadataSerializer(serializers.ModelSerializer):
 
 class PartSerializer(serializers.ModelSerializer):
     image = ImageField(required=False, thumbnails=['card', 'large'])
-    image_file_size = serializers.IntegerField(required=False)
+    image_file_size = serializers.IntegerField(read_only=True)
     filename = serializers.CharField(read_only=True)
     workflow = serializers.JSONField(read_only=True)
     transcription_progress = serializers.IntegerField(read_only=True)
@@ -765,16 +765,34 @@ class PartSerializer(serializers.ModelSerializer):
             # Can't use DoesNotExist because of legacy documents with duplicate image names
             part = super().create(data)
 
+        self.process_image(part, is_new=True)
+
+        return part
+
+    def update(self, part, data):
+        if 'image' not in data:
+            return super().update(part, data)
+
+        if not part.tasks_finished():
+            # a task running on the old image would write coordinates for it
+            raise serializers.ValidationError({'image': _("Already processing.")})
+        data.setdefault('original_filename', data['image'].name)
+        data['image_file_size'] = data['image'].size
+        part = super().update(part, data)
+        self.process_image(part)
+
+        return part
+
+    def process_image(self, part, is_new=False):
         # generate card thumbnail right away since we need it
         get_thumbnailer(part.image).get_thumbnail(settings.THUMBNAIL_ALIASES['']['card'],
                                                   generate=True)
 
-        send_event("document", part.document.pk, "part:new", {"id": part.pk})
+        if is_new:
+            send_event("document", part.document.pk, "part:new", {"id": part.pk})
         part.task(
             "convert",
             user_pk=part.document.owner and part.document.owner.pk or None)
-
-        return part
 
 
 class BlockSerializer(serializers.ModelSerializer):
