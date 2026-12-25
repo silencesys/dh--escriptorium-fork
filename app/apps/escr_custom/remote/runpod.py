@@ -141,5 +141,6 @@ class RunPod:
 UNSUPPORTED = re.compile(r'tesla|amd', re.IGNORECASE)
 # GPU types older than Ampere, without bf16: never for a bf16 training
 NO_BF16 = re.compile(r'tesla|v100|\bt4\b|p100|quadro|titan|gtx|rtx 20[6-8]0', re.IGNORECASE)
-# Blackwell, whose kernels only PyTorch for CUDA 12.8 or later has (RUNPOD_IMAGE_CUDA13)
-BLACKWELL = re.compile(r'blackwell|rtx 50\d0|\bb[23]00\b', re.IGNORECASE)
+# Blackwell, whose kernels only PyTorch for CUDA 12.8 or later has (RUNPOD_IMAGE_CUDA13);
+# the RTX 5000 Ada is no RTX 50xx
+BLACKWELL = re.compile(r'blackwell|rtx 50[5-9]0|\bb[23]00\b', re.IGNORECASE)

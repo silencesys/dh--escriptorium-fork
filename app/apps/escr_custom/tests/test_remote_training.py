@@ -281,6 +281,7 @@ class PodTestCase(SimpleTestCase):
                    gpu('NVIDIA H100 PCIe', 'H100 PCIe', 80, 2.39, 1.99),  # too dear
                    gpu('NVIDIA GeForce RTX 5090', 'RTX 5090', 32, 0.89, 0.69),  # Blackwell
                    gpu('NVIDIA RTX PRO 4500 Blackwell', 'RTX PRO 4500', 32, 0.64, 0.5),
+                   gpu('NVIDIA RTX 5000 Ada Generation', 'RTX 5000 Ada', 32, 0.0, 0.49),  # not Blackwell
                    gpu('Tesla V100-PCIE-16GB', 'Tesla V100', 16, 0.3, 0.2),
                    gpu('NVIDIA TITAN RTX', 'TITAN RTX', 24, 0.25, 0.15),  # no bf16
                    gpu('NVIDIA L4', 'L4', 24, 0.39, 0.3, community=False)]
@@ -294,7 +295,7 @@ class PodTestCase(SimpleTestCase):
         self.assertEqual(bf16, ['RTX 2000 Ada', 'RTX A5000', 'L4', 'RTX 4090'])
         # the 2000 Ada isn't rented there (no price), nor the L4
         self.assertEqual(community, [('TITAN RTX', False), ('RTX A5000', False), ('RTX 4090', False),
-                                     ('RTX PRO 4500', True), ('RTX 5090', True)])
+                                     ('RTX 5000 Ada', False), ('RTX PRO 4500', True), ('RTX 5090', True)])
         gpu_types.assert_called_once()
 
     @override_settings(RUNPOD_IMAGE_CUDA13='ghcr.io/o/r:pod-cu130-sha-1')
