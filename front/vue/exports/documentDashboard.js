@@ -1,8 +1,8 @@
-import Vue from "vue";
+import mountPage from "./mountPage";
 import store from "../store";
 import Document from "../pages/Document/Document.vue";
 
-export default new Vue({
+export default mountPage({
     el: "#document-dashboard",
     store,
     components: {

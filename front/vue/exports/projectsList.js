@@ -1,8 +1,8 @@
-import Vue from "vue";
+import mountPage from "./mountPage";
 import store from "../store";
 import ProjectsList from "../pages/ProjectsList/ProjectsList.vue";
 
-export default new Vue({
+export default mountPage({
     el: "#projects-list",
     store,
     components: {

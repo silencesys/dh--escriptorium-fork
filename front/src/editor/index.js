@@ -1,5 +1,5 @@
 import Vue from "vue";
-import Vuex from "vuex";
+import Vuex, { Store } from "vuex";
 import vueFilterPrettyBytes from "vue-filter-pretty-bytes";
 import document from "./store/document";
 import parts from "./store/parts";
@@ -19,7 +19,7 @@ import user from "../../vue/store/modules/user";
 Vue.use(Vuex);
 Vue.use(vueFilterPrettyBytes);
 
-export default new Vuex.Store({
+export default new Store({
     modules: {
         alerts,
         document,

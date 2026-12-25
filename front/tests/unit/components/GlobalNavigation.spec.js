@@ -1,5 +1,5 @@
 import { createLocalVue, mount } from "@vue/test-utils";
-import Vuex from "vuex";
+import Vuex, { Store } from "vuex";
 import GlobalNavigation from "../../../vue/components/GlobalNavigation/GlobalNavigation.vue";
 
 const localVue = createLocalVue();
@@ -9,7 +9,7 @@ localVue.use(Vuex);
 const VMenu = { template: "<div><slot /><slot name=\"popper\" /></div>" };
 
 function mountNav({ isStaff = false, isSuperuser = false, propsData = {} } = {}) {
-    const store = new Vuex.Store({
+    const store = new Store({
         modules: {
             user: {
                 namespaced: true,

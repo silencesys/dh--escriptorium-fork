@@ -160,16 +160,6 @@ export default {
             canScrollEnd: false,
         }
     },
-    mounted() {
-        // the tools' width changes with the panel width and with the tools shown (modes)
-        this.resizeObserver = new ResizeObserver(() => this.updateScrollAnchors());
-        this.resizeObserver.observe(this.$refs.scroller);
-        for (const child of this.$refs.scroller.children) this.resizeObserver.observe(child);
-        this.updateScrollAnchors();
-    },
-    beforeDestroy() {
-        this.resizeObserver?.disconnect();
-    },
     computed: {
         ...mapState({
             editorPanels: (state) => state.document.editorPanels,
@@ -180,6 +170,16 @@ export default {
         panelName() {
             return this.panel.label;
         },
+    },
+    mounted() {
+        // the tools' width changes with the panel width and with the tools shown (modes)
+        this.resizeObserver = new ResizeObserver(() => this.updateScrollAnchors());
+        this.resizeObserver.observe(this.$refs.scroller);
+        for (const child of this.$refs.scroller.children) this.resizeObserver.observe(child);
+        this.updateScrollAnchors();
+    },
+    beforeDestroy() {
+        this.resizeObserver?.disconnect();
     },
     methods: {
         ...mapActions("document", ["removeEditorPanel", "switchEditorPanel"]),

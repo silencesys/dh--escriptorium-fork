@@ -145,26 +145,30 @@
             v-else
             class="row marginless"
         >
-            <keep-alive
+            <!-- Vue ignores the key of keep-alive, so it needs a parent with a key -->
+            <div
                 v-for="(panel, index) in editorPanels"
                 :key="panel"
+                class="editor-panel"
             >
-                <component
-                    :is="getComponent(panel)"
-                    v-if="partsLoaded"
-                    :panel-index="index"
-                    :fullsizeimage="fullsizeimage"
-                    :legacy-mode-enabled="legacyModeEnabled"
-                    :disabled="isWorking || !!taskRunning"
-                />
-            </keep-alive>
+                <keep-alive>
+                    <component
+                        :is="getComponent(panel)"
+                        v-if="partsLoaded"
+                        :panel-index="index"
+                        :fullsizeimage="fullsizeimage"
+                        :legacy-mode-enabled="legacyModeEnabled"
+                        :disabled="isWorking || !!taskRunning"
+                    />
+                </keep-alive>
+            </div>
             <EditorTaskOverlay v-if="partsLoaded" />
         </div>
     </div>
 </template>
 
 <script>
-import { mapActions, mapMutations, mapState } from "vuex";
+import { mapActions, mapState } from "vuex";
 import EditorGlobalToolbar from "../components/EditorGlobalToolbar/EditorGlobalToolbar.vue";
 import EditorTaskOverlay from "./EditorTaskOverlay/EditorTaskOverlay.vue";
 import OverviewPanel from "./OverviewPanel/OverviewPanel.vue";
@@ -305,10 +309,14 @@ export default {
         window.addEventListener("blur", () => this.endSpacePan());
 
         // load the full size image when we reach a scale > some threshold in the largest zoomTarget
-        this.zoom.events.addEventListener("wheelzoom.updated", function(ev) {
+        this.zoom.events.addEventListener("wheelzoom.updated", function(_ev) {
             var full_size_scale_threshold = 0.75;
             if (this.partsLoaded && !this.fullsizeimage && this.zoom.targets.length) {
-                var largestTarget = this.zoom.targets.reduce((max, target) => max.container.clientWidth > target.container.clientWidth ? max : target);
+                var largestTarget = this.zoom.targets.reduce(
+                    (max, target) => max.container.clientWidth > target.container.clientWidth
+                        ? max
+                        : target,
+                );
                 let ratio = largestTarget.container.clientWidth / this.image.size[0];
                 if (this.zoom.scale * ratio > full_size_scale_threshold) {
                     this.prefetchImage(this.image.uri, function() {
@@ -317,12 +325,8 @@ export default {
                 }
             }
         }.bind(this));
-        if (this.editorPanels.includes("segmentation")) {
-            this.setSegmentationOpened();
-        }
     },
     methods: {
-        ...mapMutations("document", ["setSegmentationOpened"]),
         ...mapActions("parts", ["loadPart", "rotate"]),
         ...mapActions("globalTools", ["toggleTool", "setActiveTool"]),
         /**
@@ -332,7 +336,8 @@ export default {
         spacePans(event) {
             const el = event.target;
             if (!(el instanceof Element) || el === document.body) return true;
-            const typing = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+            const typing = "input, textarea, select, " +
+                "[contenteditable]:not([contenteditable='false'])";
             if (el.closest(typing)) return false;
             return !el.matches(":focus-visible");
         },

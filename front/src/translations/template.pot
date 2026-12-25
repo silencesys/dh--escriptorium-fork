@@ -1,0 +1,150 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: easygettext\n"
+"Project-Id-Version: \n"
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:132
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:9
+msgid "Change Password"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:101
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:290
+msgid "Collapse sidebar"
+msgstr ""
+
+#: vue/components/ThemeSwitch/ThemeSwitch.vue:44
+msgid "Colour theme"
+msgstr ""
+
+#: vue/components/ThemeSwitch/ThemeSwitch.vue:19
+msgid "Dark theme"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:290
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:303
+msgid "Expand sidebar"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:416
+msgid "expand user profile menu"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:26
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:9
+msgid "Find and Replace"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:113
+msgid "global search"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:147
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:24
+msgid "Instance Status"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:137
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:14
+msgid "Invite Users"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:142
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:19
+msgid "Leaderboard"
+msgstr ""
+
+#: vue/components/ThemeSwitch/ThemeSwitch.vue:18
+msgid "Light theme"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:160
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:37
+msgid "Logout"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:44
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:172
+msgid "Models"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:159
+msgid "models list"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:133
+msgid "My Exports"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:132
+msgid "My Tasks"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:127
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:4
+msgid "Profile Settings"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:37
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:152
+msgid "Projects"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:139
+msgid "projects list"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:14
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:21
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:4
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:128
+msgid "Search"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:433
+msgid "sign in"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:169
+msgid "Sign in"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:152
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:29
+msgid "Site Administration"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:134
+msgid "Task Monitoring"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:128
+msgid "Tasks"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:91
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:275
+msgid "Teams"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:262
+msgid "teams page"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:121
+msgid "Train a Model"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:117
+msgid "Training"
+msgstr ""
+
+#: vue/components/GlobalNavigation/GlobalNavigation.vue:123
+msgid "Training Runs"
+msgstr ""
+
+#: vue/components/ThemeSwitch/ThemeSwitch.vue:20
+msgid "Use system theme"
+msgstr ""

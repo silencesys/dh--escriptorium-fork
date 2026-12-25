@@ -1,0 +1,5 @@
+allowBuilds:
+  '@fortawesome/fontawesome-free': true
+  core-js: true
+  fsevents: true
+  vue-demi: true

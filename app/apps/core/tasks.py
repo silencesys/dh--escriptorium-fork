@@ -1,3 +1,4 @@
+import filecmp
 import logging
 import os
 import os.path
@@ -18,6 +19,7 @@ from dfine.model import DFINESegmentationDataModule, DFINESegmentationModel
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db.models import F, Q
 from django.utils.html import strip_tags
 from django.utils.text import slugify
@@ -226,11 +228,15 @@ def generate_part_thumbnails(instance_pk=None, user_pk=None, **kwargs):
     if not getattr(settings, 'THUMBNAIL_ENABLE', True):
         return
 
+    DocumentPart = apps.get_model('core', 'DocumentPart')
+    if cache.get(DocumentPart.deleted_flag_key(instance_pk)):
+        logger.warning('Trying to generate thumbnails for deleted DocumentPart : %s', instance_pk)
+        return
+
     try:
-        DocumentPart = apps.get_model('core', 'DocumentPart')
         part = DocumentPart.objects.get(pk=instance_pk)
     except DocumentPart.DoesNotExist:
-        logger.warning('Trying to compress non-existent DocumentPart : %d', instance_pk)
+        logger.warning('Trying to generate thumbnails for non-existent DocumentPart : %s', instance_pk)
         return
 
     aliases = {}
@@ -242,6 +248,11 @@ def generate_part_thumbnails(instance_pk=None, user_pk=None, **kwargs):
 
 @shared_task(autoretry_for=(MemoryError,), default_retry_delay=3 * 60)
 def convert(instance_pk=None, user_pk=None, **kwargs):
+    DocumentPart = apps.get_model('core', 'DocumentPart')
+    if cache.get(DocumentPart.deleted_flag_key(instance_pk)):
+        logger.warning('Trying to convert deleted DocumentPart : %s', instance_pk)
+        return
+
     if user_pk:
         try:
             user = User.objects.get(pk=user_pk)
@@ -252,16 +263,20 @@ def convert(instance_pk=None, user_pk=None, **kwargs):
             user = None
 
     try:
-        DocumentPart = apps.get_model('core', 'DocumentPart')
         part = DocumentPart.objects.get(pk=instance_pk)
     except DocumentPart.DoesNotExist:
-        logger.warning('Trying to convert non-existent DocumentPart : %d', instance_pk)
+        logger.warning('Trying to convert non-existent DocumentPart : %s', instance_pk)
         return
     part.convert()
 
 
 @shared_task(autoretry_for=(MemoryError,), default_retry_delay=5 * 60)
 def lossless_compression(instance_pk=None, user_pk=None, **kwargs):
+    DocumentPart = apps.get_model('core', 'DocumentPart')
+    if cache.get(DocumentPart.deleted_flag_key(instance_pk)):
+        logger.warning('Trying to compress deleted DocumentPart : %s', instance_pk)
+        return
+
     if user_pk:
         try:
             user = User.objects.get(pk=user_pk)
@@ -272,10 +287,9 @@ def lossless_compression(instance_pk=None, user_pk=None, **kwargs):
             user = None
 
     try:
-        DocumentPart = apps.get_model('core', 'DocumentPart')
         part = DocumentPart.objects.get(pk=instance_pk)
     except DocumentPart.DoesNotExist:
-        logger.warning('Trying to compress non-existent DocumentPart : %d', instance_pk)
+        logger.warning('Trying to compress non-existent DocumentPart : %s', instance_pk)
         return
     part.compress()
 
@@ -410,6 +424,25 @@ def restore_base_model_file(model, file_name, load):
     if not os.path.exists(dest) or not os.path.samefile(load, dest):
         shutil.copy(load, dest)
     switch_model_file(model, file_name, ext)
+
+
+def delete_untrained_model(model, error=None):
+    """
+    Delete a model which was only created for a training that failed.
+
+    This is a model without a file, or an unchanged copy of its parent. Any other model
+    existed before the training (see the option to overwrite it) and must be kept.
+    After an unexpected error, finished epochs are kept, too, and the task may be retried.
+    """
+    if error and (model.versions or isinstance(error, MemoryError)):
+        return
+    if model.file:
+        parent = model.parent
+        if not (parent and parent.file and os.path.exists(parent.file.path) and os.path.exists(model.file.path)
+                and parent.file.path != model.file.path
+                and filecmp.cmp(parent.file.path, model.file.path, shallow=False)):
+            return
+    model.delete()
 
 
 def make_checkpoint_callback(model_dir):
@@ -611,7 +644,7 @@ def segtrain(model_pk=None, part_pks=[], document_pk=None, task_group_pk=None, u
         })
         user.notify(_("The model did not converge, probably because of lack of data."),
                     id="training-warning", level='warning')
-        model.delete()
+        delete_untrained_model(model)
 
     except Exception as e:
         send_event('document', document_pk, "training:error", {
@@ -620,6 +653,7 @@ def segtrain(model_pk=None, part_pks=[], document_pk=None, task_group_pk=None, u
         if user:
             user.notify(_("Something went wrong during the segmenter training process!"),
                         id="training-error", level='danger')
+        delete_untrained_model(model, error=e)
         logger.exception(e)
         raise e
     else:
@@ -631,7 +665,7 @@ def segtrain(model_pk=None, part_pks=[], document_pk=None, task_group_pk=None, u
                         id="training-success",
                         level='success')
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
 
@@ -1006,7 +1040,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
         })
         user.notify(_("The model did not converge, probably because of lack of data."),
                     id="training-warning", level='warning')
-        model.delete()
+        delete_untrained_model(model)
 
     except NotEnoughTrainingData as e:
         send_event('document', document.pk, "training:error", {
@@ -1014,6 +1048,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
         })
         if user:
             user.notify(e.message(), id="training-error", level='danger')
+        delete_untrained_model(model)
 
     except Exception as e:
         send_event('document', document.pk, "training:error", {
@@ -1022,6 +1057,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
         if user:
             user.notify(_("Something went wrong during the training process!"),
                         id="training-error", level='danger')
+        delete_untrained_model(model, error=e)
         logger.exception(e)
     else:
         model.file_size = model.file.size
@@ -1032,7 +1068,7 @@ def train(transcription_pk=None, model_pk=None, task_group_pk=None,
                         id="training-success",
                         level='success')
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
 
@@ -1244,12 +1280,14 @@ def replace_line_transcriptions_text(
 
         # Once we have 1000 line transcriptions to update, we do it and clear the list
         if len(updated) >= 1000:
-            LineTranscription.objects.bulk_update(updated, fields=['content'])
+            LineTranscription.objects.bulk_update(
+                updated, fields=['content'], delete_erased_annotations=True)
             updated = []
 
     # We don't forget to update the remaining line transcriptions
     if updated:
-        LineTranscription.objects.bulk_update(updated, fields=['content'])
+        LineTranscription.objects.bulk_update(
+            updated, fields=['content'], delete_erased_annotations=True)
 
     # Alert the user
     if total and errors == total:
@@ -1341,13 +1379,14 @@ def train_from_collection(collection_pk=None, model_pk=None, task_group_pk=None,
                 id="training-warning",
                 level="warning",
             )
-        model.delete()
+        delete_untrained_model(model)
     except NotEnoughTrainingData as e:
         send_event(
             "collection", collection_pk, "training:error", {"id": model.pk}
         )
         if user:
             user.notify(e.message(), id="training-error", level="danger")
+        delete_untrained_model(model)
     except Exception as e:
         send_event(
             "collection",
@@ -1363,6 +1402,7 @@ def train_from_collection(collection_pk=None, model_pk=None, task_group_pk=None,
                 id="training-error",
                 level="danger",
             )
+        delete_untrained_model(model, error=e)
         raise e
     else:
         model.file_size = model.file.size
@@ -1370,7 +1410,7 @@ def train_from_collection(collection_pk=None, model_pk=None, task_group_pk=None,
         if user:
             user.notify(_("Training finished!"), id="training-success", level="success")
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
         send_event(
@@ -1472,7 +1512,7 @@ def segtrain_from_collection(collection_pk=None, model_pk=None, task_group_pk=No
                 id="training-warning",
                 level="warning",
             )
-        model.delete()
+        delete_untrained_model(model)
     except Exception as e:
         send_event(
             "collection",
@@ -1488,6 +1528,7 @@ def segtrain_from_collection(collection_pk=None, model_pk=None, task_group_pk=No
                 id="training-error",
                 level="danger",
             )
+        delete_untrained_model(model, error=e)
         raise e
     else:
         model.file_size = model.file.size
@@ -1495,7 +1536,7 @@ def segtrain_from_collection(collection_pk=None, model_pk=None, task_group_pk=No
         if user:
             user.notify(_("Training finished!"), id="training-success", level="success")
     finally:
-        if model.pk:  # deleted if it did not converge
+        if model.pk:  # may have been deleted after a failed training
             model.training = False
             model.save()
         send_event(

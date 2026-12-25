@@ -1,10 +1,12 @@
 import logging
 
 from celery import states
-from celery.signals import before_task_publish, task_postrun, task_prerun
+from celery.exceptions import WorkerLostError
+from celery.signals import before_task_publish, task_failure, task_postrun, task_prerun
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.db import close_old_connections
 
 from users.consumers import send_event
 
@@ -228,3 +230,22 @@ def end_task_reporting(task_id, task, *args, **kwargs):
         )
         if is_static_gpu_route or is_intensive_inference_model:
             report.calc_gpu_cost()
+
+
+@task_failure.connect
+def end_lost_task_reporting(sender, task_id, exception, kwargs, **_):
+    """
+    A process which is killed, usually because the memory is exhausted, never
+    gets to task_postrun. This runs in the main process of the worker.
+    """
+    if not isinstance(exception, WorkerLostError) or sender.name in settings.REPORTING_TASKS_BLACKLIST:
+        return
+
+    from reporting.models import TASK_FINAL_STATES, TaskReport
+
+    # the main process lives long and has no requests which would do this
+    close_old_connections()
+    for report in TaskReport.objects.filter(task_id=task_id).exclude(workflow_state__in=TASK_FINAL_STATES):
+        report.task_lost(str(exception))
+    update_client_state(kwargs, sender.name, 'error', task_id=task_id)
+    close_old_connections()

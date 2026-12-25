@@ -1,6 +1,8 @@
 <template />
 
 <script>
+import { isEqual } from "lodash";
+
 // the segmenter rounds the points it draws: within a pixel is the same line
 function samePoints(a, b) {
     if (!a || !b || a.length !== b.length) return false;
@@ -11,7 +13,9 @@ function samePoints(a, b) {
 }
 
 export default Vue.extend({
-    props: ["line"],
+    props: {
+        line: { type: Object, required: true },
+    },
     data() { return {
         segmenterObject: null,
     };},
@@ -32,13 +36,15 @@ export default Vue.extend({
             drawn.update(n);
         },
         "line.mask": function(n, o) {
-            if (!_.isEqual(n, o)) {
+            if (!isEqual(n, o)) {
                 this.segmenterObject.update(undefined, n);
             }
         },
         "line.region": function(n, o) {
             if (n != o) {
-                let region = this.line.region && this.segmenter.regions.find((l)=>l.context.pk==this.line.region) || null;
+                let region = this.line.region
+                    && this.segmenter.regions.find((l) => l.context.pk == this.line.region)
+                    || null;
                 // Note this function's api is kinda weird
                 this.segmenterObject.update(undefined, undefined, region);
             }
@@ -55,7 +61,9 @@ export default Vue.extend({
             this.segmenter = this.$parent.segmenter;
             let segmenterObject = this.segmenter.lines.find((l)=>l.context.pk==this.line.pk)
             if (segmenterObject === undefined) {
-                let region = this.line.region && this.segmenter.regions.find((l)=>l.context.pk==this.line.region) || null;
+                let region = this.line.region
+                    && this.segmenter.regions.find((l) => l.context.pk == this.line.region)
+                    || null;
                 this.segmenterObject = this.segmenter.loadLine(this.line, region);
             } else {
                 // drawn in the editor

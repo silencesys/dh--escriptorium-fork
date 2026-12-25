@@ -1,4 +1,5 @@
 <template>
+    <!-- eslint-disable max-len -->
     <p style="direction:ltr">
         Each line corresponds to an edition of the content, in inverse chronological order (Most recent at the top).
         <br>The colors represent the difference with the previous version,
@@ -11,6 +12,7 @@
         <br>You can mouse over the text to see the actual content.
         <br>The load state button <i class="fas fa-file-upload" /> simply revert the content of the line to the corresponding text version.
     </p>
+    <!-- eslint-enable max-len -->
 </template>
 
 <script>

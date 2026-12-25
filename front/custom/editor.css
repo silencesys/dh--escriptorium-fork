@@ -58,7 +58,7 @@ html:has(#main.escr-vue-enabled) #escr-editor .col.panel .escr-toolbar {
 html:has(#main.escr-vue-enabled) #escr-editor .js-zoom-target {
     box-shadow: none;
 }
-html:has(#main.escr-vue-enabled) div.escr-editor-tabcontent .marginless.row div.col.panel:not(:first-of-type) {
+html:has(#main.escr-vue-enabled) div.escr-editor-tabcontent .editor-panel:not(:first-of-type) div.col.panel {
     border-left: 1px solid var(--divider);
 }
 /* pager: arrow, page number, "/ count", arrow, evenly spaced; the number
@@ -140,7 +140,7 @@ html:has(#main.escr-vue-enabled) #escr-editor .escr-editor-global-toolbar {
     padding: 0 20px 0 var(--page-gutter-start);
 }
 /* panels share the row equally, whatever their content: a bar that doesn't fit scrolls (below) */
-html:has(#main.escr-vue-enabled) div.escr-editor-tabcontent .marginless.row > .col.panel {
+html:has(#main.escr-vue-enabled) div.escr-editor-tabcontent .editor-panel > .col.panel {
     flex: 1 1 0;
     min-width: 0;
     max-width: none;
@@ -552,10 +552,10 @@ html:has(#main.escr-vue-enabled) #trans-modal.escr-line-modal details summary > 
 html:has(#main.escr-vue-enabled) #escr-editor .col.panel .escr-toolbar {
     padding: 0 12px;
 }
-html:has(#main.escr-vue-enabled) #escr-editor div.escr-editor-tabcontent .marginless.row > .col.panel:first-of-type .escr-toolbar {
+html:has(#main.escr-vue-enabled) #escr-editor div.escr-editor-tabcontent .editor-panel:first-of-type > .col.panel .escr-toolbar {
     padding-left: 0;
 }
-html:has(#main.escr-vue-enabled) #escr-editor div.escr-editor-tabcontent .marginless.row > .col.panel:last-of-type .escr-toolbar {
+html:has(#main.escr-vue-enabled) #escr-editor div.escr-editor-tabcontent .editor-panel:last-of-type > .col.panel .escr-toolbar {
     padding-right: 0;
 }
 html:has(#main.escr-vue-enabled) #escr-editor .col.panel .escr-toolbar .escr-editortools-switcher {

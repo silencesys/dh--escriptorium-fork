@@ -81,7 +81,10 @@
                 <th>Last task started</th>
                 <th>Actions</th>
             </tr>
-            <template v-if="$store.state.documentsTasks && $store.state.documentsTasks.results && $store.state.documentsTasks.results.length">
+            <template
+                v-if="$store.state.documentsTasks && $store.state.documentsTasks.results
+                    && $store.state.documentsTasks.results.length"
+            >
                 <Row
                     v-for="documentTasks in $store.state.documentsTasks.results"
                     :key="documentTasks.pk"
@@ -104,7 +107,9 @@
 
         <ul class="pagination justify-content-end">
             <li class="page-item">
-                <template v-if="$store.state.documentsTasks && $store.state.documentsTasks.previous">
+                <template
+                    v-if="$store.state.documentsTasks && $store.state.documentsTasks.previous"
+                >
                     <a
                         class="page-link"
                         @click="loadPrev()"
@@ -145,14 +150,15 @@ import CancelModal from "./CancelModal.vue";
 import Row from "./Row.vue";
 
 export default {
+    name: "DocumentsTasksList",
     components: {
         CancelModal,
         Row,
     },
     props: {
         isAdmin: Boolean,
-        taskStates: Object,
-        users: Object,
+        taskStates: { type: Object, required: true },
+        users: { type: Object, required: true },
     },
     data() {
         return {
@@ -181,11 +187,23 @@ export default {
     },
     methods: {
         cancelSucceeded(messages) {
-            messages.forEach((message, i) => Alert.add(`cancel-succeeded-${i}-${Date.now()}`, message, "success"))
+            messages.forEach(
+                (message, i) => Alert.add(
+                    `cancel-succeeded-${i}-${Date.now()}`,
+                    message,
+                    "success",
+                ),
+            )
             this.getDocumentTasks()
         },
         cancelFailed(messages) {
-            messages.forEach((message, i) => Alert.add(`cancel-failed-${i}-${Date.now()}`, message, "danger"))
+            messages.forEach(
+                (message, i) => Alert.add(
+                    `cancel-failed-${i}-${Date.now()}`,
+                    message,
+                    "danger",
+                ),
+            )
         },
         updateSelectedList(documentTasks, action) {
             let newList = {...this.selectedList}

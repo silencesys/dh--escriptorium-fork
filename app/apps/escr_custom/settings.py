@@ -10,8 +10,14 @@ points only set a default, so nothing in their code changes.
 """
 import os
 
+from kombu import Queue
+
 from escriptorium.settings import *  # noqa: F401,F403
-from escriptorium.settings import INSTALLED_APPS, KRAKEN_TRAINING_BATCH_SIZE_VGSL
+from escriptorium.settings import (
+    CELERY_TASK_QUEUES,
+    INSTALLED_APPS,
+    KRAKEN_TRAINING_BATCH_SIZE_VGSL,
+)
 
 INSTALLED_APPS = [*INSTALLED_APPS, 'escr_custom']
 
@@ -42,6 +48,10 @@ EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', '').lower() in ('true', '1')  # TLS f
 REMOTE_TRAINING = os.getenv('REMOTE_TRAINING', '') == 'runpod'
 # the address the pod reaches this server at, e.g. https://escriptorium.example.org
 REMOTE_TRAINING_SERVER_URL = os.getenv('REMOTE_TRAINING_SERVER_URL', '').rstrip('/')
+# the queue of these trainings (remote/turns.py), known to upstream's
+# cleanup_ghost_tasks: it takes a task waiting in any other for lost
+REMOTE_TRAINING_QUEUE = 'remote-gpu'
+CELERY_TASK_QUEUES = (*CELERY_TASK_QUEUES, Queue(REMOTE_TRAINING_QUEUE, routing_key=REMOTE_TRAINING_QUEUE))
 # trainings one user may have queued or running on RunPod at once (the
 # remote-training worker's concurrency caps them for everyone)
 REMOTE_TRAINING_PER_USER = int(os.getenv('REMOTE_TRAINING_PER_USER', 1))

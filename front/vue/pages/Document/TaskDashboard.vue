@@ -54,7 +54,7 @@ export default {
             taskGroups: (state) => state.document.tasks,
         }),
         taskStatuses() {
-            return this.taskGroups.slice(0, 3).map((taskGroup) => {
+            return this.taskGroups.slice(0, 5).map((taskGroup) => {
                 const { tasks, method } = taskGroup;
                 const taskStatus = this.getWorkflowStatus(tasks, method);
                 // convert timestamp date to string
@@ -92,7 +92,7 @@ export default {
             let m = method.split(".").pop();
             if (["segment", "transcribe"].includes(m)) {
                 // these two taskgroups have one task per element
-                m = `${m} ${elementCount} Element${elementCount > 1 ? 's' : ''}`;
+                m = `${m} ${elementCount} Element${elementCount > 1 ? "s" : ""}`;
             }
             if (m === "segtrain") {
                 taskStatus.method = "Train Segmenter Model";

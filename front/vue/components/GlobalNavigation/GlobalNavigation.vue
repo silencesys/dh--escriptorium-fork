@@ -16,9 +16,9 @@
             >
                 <button
                     v-if="isAuthenticated && !searchDisabled"
-                    v-tooltip="navTip('Search')"
+                    v-tooltip="navTip($gettext('Search'))"
                     href="/search/"
-                    aria-label="global search"
+                    :aria-label="$gettext('global search')"
                     class="escr-global-search"
                     :class="{
                         'escr-globalnav-icon': true,
@@ -28,19 +28,19 @@
                     }"
                 >
                     <SearchIcon />
-                    <span>Search</span>
+                    <span v-translate>Search</span>
                 </button>
 
                 <template #popper>
                     <ul class="escr-vertical-menu escr-tasks-menu">
                         <li>
                             <a href="/search/">
-                                <span>Search</span>
+                                <span v-translate>Search</span>
                             </a>
                         </li>
                         <li>
                             <a href="/find-replace/">
-                                <span>Find and Replace</span>
+                                <span v-translate>Find and Replace</span>
                             </a>
                         </li>
                     </ul>
@@ -48,29 +48,29 @@
             </VMenu>
             <a
                 v-if="isAuthenticated"
-                v-tooltip="navTip('Projects')"
+                v-tooltip="navTip($gettext('Projects'))"
                 href="/projects/"
-                aria-label="projects list"
+                :aria-label="$gettext('projects list')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/projects/'),
                 }"
             >
                 <ProjectsIcon />
-                <span>Projects</span>
+                <span v-translate>Projects</span>
             </a>
             <a
                 v-if="isAuthenticated"
-                v-tooltip="navTip('Models')"
+                v-tooltip="navTip($gettext('Models'))"
                 href="/models/"
-                aria-label="models list"
+                :aria-label="$gettext('models list')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/models/'),
                 }"
             >
                 <ModelsIcon />
-                <span>Models</span>
+                <span v-translate>Models</span>
             </a>
             <!-- groups (Training, Tasks); collapsed, each opens as a menu beside the rail -->
             <div
@@ -151,16 +151,16 @@
             </div>
             <a
                 v-if="isAuthenticated"
-                v-tooltip="navTip('Teams')"
+                v-tooltip="navTip($gettext('Teams'))"
                 href="/profile/teams/"
-                aria-label="teams page"
+                :aria-label="$gettext('teams page')"
                 :class="{
                     'escr-globalnav-icon': true,
                     'escr-globalnav-icon-active': location.href.endsWith('/profile/teams/'),
                 }"
             >
                 <TeamsIcon />
-                <span>Teams</span>
+                <span v-translate>Teams</span>
             </a>
             <!-- actions of the current page (EscrPage passes its EscrSidebar) -->
             <div
@@ -172,16 +172,16 @@
         </div>
         <button
             v-if="!collapseLocked"
-            v-tooltip="navTip('Expand sidebar')"
+            v-tooltip="navTip($gettext('Expand sidebar'))"
             type="button"
             class="escr-globalnav-icon escr-nav-collapse"
-            :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+            :aria-label="collapsed ? $gettext('Expand sidebar') : $gettext('Collapse sidebar')"
             :aria-expanded="collapsed ? 'false' : 'true'"
             @click="toggleCollapsed"
         >
             <PanelLeftOpenIcon v-if="collapsed" />
             <PanelLeftCloseIcon v-else />
-            <span>Collapse sidebar</span>
+            <span v-translate>Collapse sidebar</span>
         </button>
         <!--
             Top bar, on one line with the logo: the page's breadcrumbs (passed
@@ -210,7 +210,7 @@
                 :triggers="['click']"
             >
                 <button
-                    aria-label="expand user profile menu"
+                    :aria-label="$gettext('expand user profile menu')"
                     :class="{
                         'escr-profile-button': true,
                         'escr-profile-button--active': profilePages.some(
@@ -228,17 +228,17 @@
                     <ul class="escr-vertical-menu">
                         <li>
                             <a href="/profile/">
-                                <span>Profile Settings</span>
+                                <span v-translate>Profile Settings</span>
                             </a>
                         </li>
                         <li>
                             <a href="/password_change/">
-                                <span>Change Password</span>
+                                <span v-translate>Change Password</span>
                             </a>
                         </li>
                         <li v-if="canInvite">
                             <a href="/invite/">
-                                <span>Invite Users</span>
+                                <span v-translate>Invite Users</span>
                             </a>
                         </li>
                         <li
@@ -246,17 +246,17 @@
                             class="new-section"
                         >
                             <a href="/quotas/instance/">
-                                <span>Leaderboard</span>
+                                <span v-translate>Leaderboard</span>
                             </a>
                         </li>
                         <li v-if="isSuperuser">
                             <a href="/instance/status/">
-                                <span>Instance Status</span>
+                                <span v-translate>Instance Status</span>
                             </a>
                         </li>
                         <li v-if="isStaff">
                             <a href="/admin/">
-                                <span>Site Administration</span>
+                                <span v-translate>Site Administration</span>
                             </a>
                         </li>
                         <li class="new-section">
@@ -271,7 +271,7 @@
                                     :value="csrfToken"
                                 >
                                 <button type="submit">
-                                    <span>Logout</span>
+                                    <span v-translate>Logout</span>
                                 </button>
                             </form>
                         </li>
@@ -281,11 +281,11 @@
             <a
                 v-else
                 href="/login"
-                aria-label="sign in"
+                :aria-label="$gettext('sign in')"
                 class="escr-profile-signin"
             >
                 <SignInIcon />
-                <span>Sign in</span>
+                <span v-translate>Sign in</span>
             </a>
         </header>
     </nav>
@@ -407,24 +407,28 @@ export default {
             const groups = [
                 {
                     key: "training",
-                    label: "Training",
+                    label: this.$gettext("Training"),
                     icon: TrainingIcon,
                     visible: this.canTrain,
                     pages: [
-                        { href: "/training/", label: "Train a Model" },
+                        { href: "/training/", label: this.$gettext("Train a Model") },
                         // a run's page belongs to it too
-                        { href: "/training/runs/", label: "Training Runs", prefix: true },
+                        {
+                            href: "/training/runs/",
+                            label: this.$gettext("Training Runs"),
+                            prefix: true,
+                        },
                     ],
                 },
                 {
                     key: "tasks",
-                    label: "Tasks",
+                    label: this.$gettext("Tasks"),
                     icon: TasksIcon,
                     visible: true,
                     pages: [
-                        { href: "/quotas/", label: "My Tasks" },
-                        { href: "/downloads/", label: "My Exports" },
-                        { href: "/documents/tasks/", label: "Task Monitoring" },
+                        { href: "/quotas/", label: this.$gettext("My Tasks") },
+                        { href: "/downloads/", label: this.$gettext("My Exports") },
+                        { href: "/documents/tasks/", label: this.$gettext("Task Monitoring") },
                     ],
                 },
             ];
@@ -441,7 +445,13 @@ export default {
         },
         profilePages() {
             // pages that will trigger the "profile" button to be in the active state
-            return ["/profile/", "/password_change/", "/invite/", "/quotas/instance/", "/instance/status/"];
+            return [
+                "/profile/",
+                "/password_change/",
+                "/invite/",
+                "/quotas/instance/",
+                "/instance/status/",
+            ];
         },
     },
     watch: {

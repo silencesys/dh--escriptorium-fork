@@ -1,8 +1,8 @@
-import Vue from "vue";
+import mountPage from "./mountPage";
 import store from "../store";
 import ModelTraining from "../pages/ModelTraining/ModelTraining.vue";
 
-export default new Vue({
+export default mountPage({
     el: "#model-training",
     store,
     components: {

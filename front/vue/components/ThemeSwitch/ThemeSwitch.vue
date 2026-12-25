@@ -2,7 +2,7 @@
     <div
         class="escr-theme-switch"
         role="radiogroup"
-        aria-label="Colour theme"
+        :aria-label="$gettext('Colour theme')"
     >
         <button
             v-for="option in options"
@@ -75,9 +75,9 @@ export default {
         return {
             preference: SYSTEM,
             options: [
-                { value: "light-mode", label: "Light theme" },
-                { value: "dark-mode", label: "Dark theme" },
-                { value: SYSTEM, label: "Use system theme" },
+                { value: "light-mode", label: this.$gettext("Light theme") },
+                { value: "dark-mode", label: this.$gettext("Dark theme") },
+                { value: SYSTEM, label: this.$gettext("Use system theme") },
             ],
         };
     },

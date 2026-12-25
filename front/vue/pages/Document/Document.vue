@@ -126,7 +126,7 @@
                             class="table-container"
                         >
                             <EscrTable
-                                :items="parts"
+                                :items="recentParts"
                                 :headers="partsHeaders"
                                 item-key="pk"
                                 linkable
@@ -549,6 +549,12 @@ export default {
             ];
         },
         /**
+         * The latest images only: "All images" leads to the rest.
+         */
+        recentParts() {
+            return this.parts.slice(0, 10);
+        },
+        /**
          * Who the document is shared with.
          */
         sharing() {
@@ -765,7 +771,7 @@ export default {
                 }`;
                 this.$el.style.setProperty(
                     "--transcription-font-family",
-                    `"escr-transcription-font", "Noto Sans", "Resized Arabic", sans-serif`,
+                    "\"escr-transcription-font\", \"Noto Sans\", \"Resized Arabic\", sans-serif",
                 );
                 if (font.line_height) {
                     this.$el.style.setProperty(

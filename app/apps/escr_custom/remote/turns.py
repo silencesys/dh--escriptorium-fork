@@ -19,7 +19,7 @@ from .models import RemoteTrainingJob as Job
 
 logger = logging.getLogger(__name__)
 
-QUEUE = 'remote-gpu'
+QUEUE = settings.REMOTE_TRAINING_QUEUE
 
 
 def hold(job, task_name, kwargs):

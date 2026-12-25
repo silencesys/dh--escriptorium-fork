@@ -100,8 +100,8 @@ const svgCursor = (shape, hotspot, fallback) => {
 // with a plus)
 const ADD_POINT_CURSOR = svgCursor(
     '<path d="M15.7 21.3a1 1 0 0 1-1.4 0l-1.6-1.6a1 1 0 0 1 0-1.4l5.6-5.6a1 1 0 0 1 1.4 0' +
-        'l1.6 1.6a1 1 0 0 1 0 1.4z"/><path d="m18 13-1.4-6.9a1 1 0 0 0-.7-.8L3.2 2a1 1 0 0 0-1.2 1.2' +
-        'l2.9 12.7a1 1 0 0 0 .8.7L13 18"/><path d="m2.3 2.3 7.3 7.3"/><circle cx="11" cy="11" r="2"/>' +
+        'l1.6 1.6a1 1 0 0 1 0 1.4z"/><path d="m18 13-1.4-6.9a1 1 0 0 0-.7-.8L3.2 2' +
+        'a1 1 0 0 0-1.2 1.2l2.9 12.7a1 1 0 0 0 .8.7L13 18"/><path d="m2.3 2.3 7.3 7.3"/><circle cx="11" cy="11" r="2"/>' +
         '<path d="M5 16v6M2 19h6"/>',
     "1 1",
     "copy",
@@ -129,7 +129,8 @@ function contrastingBW(hex) {
 }
 function polyEq(poly1, poly2) {
     // compares polygons point by point
-    let noPoly = poly1 == null && poly2 == null; // note: null is a singleton.. so we have to compare them separately
+    // note: null is a singleton.. so we have to compare them separately
+    let noPoly = poly1 == null && poly2 == null;
     let samePoly =
         poly1 &&
         poly2 &&
@@ -628,10 +629,6 @@ class SegmenterLine {
         if (this.directionHint) this.directionHint.remove();
         if (this.orderDisplay) this.orderDisplay.remove();
 
-        const lineIndex = this.segmenter.lines.findIndex(
-            (e) => e.id == this.id,
-        );
-
         this.segmenter.lines.splice(
             this.segmenter.lines.findIndex((e) => e.id == this.id),
             1,
@@ -644,7 +641,6 @@ class SegmenterLine {
 
     reverse() {
         if (this.baselinePath) {
-            let previous = { baseline: this.baseline, mask: this.mask };
             this.baselinePath.reverse();
             this.refresh();
             this.updateDataFromCanvas();
@@ -1027,6 +1023,20 @@ export class Segmenter {
         this.empty();
     }
 
+    /**
+     * Call when the editor is closed: paper.js has only one global view, so
+     * a closed editor must not react on events anymore.
+     */
+    destroy() {
+        this.destroyed = true;
+        this.globalEvents.abort();
+        this.events.remove();
+        if (this.loaded) {
+            this.tool.remove();
+            this.regionsLayer.project.remove();
+        }
+    }
+
     deleteSelection() {
         this.trigger("baseline-editor:delete", {
             lines: this.selection.lines.map((l) => l.get()),
@@ -1235,6 +1245,10 @@ export class Segmenter {
         this.bindGlobalEvents();
     }
     bindGlobalEvents() {
+        // used by destroy() to remove the listeners
+        this.globalEvents = new AbortController();
+        const { signal } = this.globalEvents;
+
         document.addEventListener(
             "keydown",
             function (event) {
@@ -1377,8 +1391,10 @@ export class Segmenter {
                 //     if (this.copy && this.copy.length) {
                 //         var vector, lastPt, beforeLastPt;
                 //         if (this.lines.length >= 2) {
-                //             lastPt = this.lines[this.lines.length-1].baselinePath.segments[0].point;
-                //             beforeLastPt = this.lines[this.lines.length-2].baselinePath.segments[0].point;
+                //             lastPt = this.lines[this.lines.length - 1]
+                //                 .baselinePath.segments[0].point;
+                //             beforeLastPt = this.lines[this.lines.length - 2]
+                //                 .baselinePath.segments[0].point;
                 //             vector = new Point(lastPt - beforeLastPt);
                 //         } else {
                 //             vector = { x: 0, y: 30 };
@@ -1388,7 +1404,8 @@ export class Segmenter {
                 //             let newLine = this.createLine(this.copy[i][0], this.copy[i][1]);
                 //             newLine.changed = true;
                 //             if (lastPt) {
-                //                 let newLastPt = this.lines[this.lines.length-1].baselinePath.segments[0].point;
+                //                 let newLastPt = this.lines[this.lines.length - 1]
+                //                     .baselinePath.segments[0].point;
                 //                 vector = new Point(
                 //                     (newLastPt.x - newLine.baseline[0][0]) + vector.x,
                 //                     (newLastPt.y - newLine.baseline[0][1]) + vector.y
@@ -1399,6 +1416,7 @@ export class Segmenter {
                 //         }
                 //     }
             }.bind(this),
+            { signal },
         );
 
         document.addEventListener(
@@ -1436,6 +1454,7 @@ export class Segmenter {
                     this.purgeSelection();
                 }
             }.bind(this),
+            { signal },
         );
 
         if (this.newUiEnabled) {
@@ -1457,11 +1476,13 @@ export class Segmenter {
                         }
                     }
                 }).bind(this),
+                { signal },
             );
         }
     }
 
     init() {
+        if (this.destroyed) return;
         paper.settings.handleSize = 10;
         paper.settings.hitTolerance = 0; // Note: doesn't work?
         paper.install(window);
@@ -1511,11 +1532,7 @@ export class Segmenter {
             this.canvas.addEventListener("mouseleave", () => {
                 this.lastPointer = null;
             });
-            const onModifier = (event) => {
-                if (["Shift", "Alt"].includes(event.key)) this.refreshCursor(event);
-            };
-            document.addEventListener("keydown", onModifier);
-            document.addEventListener("keyup", onModifier);
+            this.bindModifierKeys();
         }
 
         // setup outbound events
@@ -1566,7 +1583,8 @@ export class Segmenter {
         this.setColors(this.img);
         this.setCursor();
 
-        // this.raster = new Raster(this.img);  // Note: this seems to slow down everything significantly
+        // this.raster = new Raster(this.img);
+        // Note: this seems to slow down everything significantly
         // this.raster.position = view.center;
         // this.img.style.display = 'hidden';
 
@@ -1591,7 +1609,8 @@ export class Segmenter {
                 context = {};
             }
             if (context[this.idField] === undefined) {
-                // make sure the client receives a value for its id, even if it's null for a new line
+                // make sure the client receives a value for its id,
+                // even if it's null for a new line
                 context[this.idField] = null;
             }
         }
@@ -1640,7 +1659,8 @@ export class Segmenter {
                 context = {};
             }
             if (context[this.idField] === undefined) {
-                // make sure the client receives a value for its id, even if it's null for a new region
+                // make sure the client receives a value for its id,
+                // even if it's null for a new region
                 context[this.idField] = null;
             }
         }
@@ -1764,7 +1784,7 @@ export class Segmenter {
             if (event.event.ctrlKey || this.mode != "regions" || region.locked) return;
             let location = this.insertLocation(region.polygonPath, event);
             if (!location) return;
-            let newSegment = region.polygonPath.insert(
+            region.polygonPath.insert(
                 location.index + 1,
                 location,
             );
@@ -1888,7 +1908,7 @@ export class Segmenter {
                 if (event.event.ctrlKey || this.mode != "lines") return;
                 let location = this.insertLocation(line.baselinePath, event);
                 if (!location) return;
-                let newSegment = line.baselinePath.insert(
+                line.baselinePath.insert(
                     location.index + 1,
                     location,
                 );
@@ -2300,6 +2320,16 @@ export class Segmenter {
         this.canvas.style.cursor = this.cursorFor(point, mods);
     }
 
+    /** New UI: Shift and Alt change the cursor without moving the pointer. */
+    bindModifierKeys() {
+        const { signal } = this.globalEvents;
+        const onModifier = (event) => {
+            if (["Shift", "Alt"].includes(event.key)) this.refreshCursor(event);
+        };
+        document.addEventListener("keydown", onModifier, { signal });
+        document.addEventListener("keyup", onModifier, { signal });
+    }
+
     /** New UI: the paths of the selection, as one moves them. */
     selectedPaths() {
         if (this.mode === "regions") {
@@ -2513,7 +2543,10 @@ export class Segmenter {
     /** New UI: the closed hand while the page is dragged, until the button is up. */
     panCursorUntilUp() {
         this.canvas.style.cursor = "grabbing";
-        document.addEventListener("mouseup", () => this.setCursor(), { once: true });
+        document.addEventListener("mouseup", () => this.setCursor(), {
+            once: true,
+            signal: this.globalEvents.signal,
+        });
     }
 
     onMouseUp(event) {
@@ -2679,13 +2712,15 @@ export class Segmenter {
             }
             point = newLine.extend(ev.point.clone()).point;
         };
-        document.addEventListener("keydown", onKeyDown, true);
+        document.addEventListener("keydown", onKeyDown, {
+            capture: true,
+            signal: this.globalEvents.signal,
+        });
     }
 
     startNewRegion(event) {
         this.purgeSelection();
         this.isDrawing = true;
-        var originPoint = event.point;
         let newRegion = this.createRegion(
             null,
             [
@@ -2805,8 +2840,9 @@ export class Segmenter {
                 this.updateSelectionRectangle(clip, event);
                 this.lassoSelectWhole(clip, before, picked);
             }.bind(this);
-            document.addEventListener("mouseup", finishSelection);
-            document.addEventListener("keyup", onCancel);
+            const { signal } = this.globalEvents;
+            document.addEventListener("mouseup", finishSelection, { signal });
+            document.addEventListener("keyup", onCancel, { signal });
             return;
         }
 
@@ -2861,6 +2897,7 @@ export class Segmenter {
         /*
            Call when either the available space or the source image size changed.
          */
+        if (this.destroyed) return;
         if (this.img.naturalWidth === 0) {
             console.warn("segmenter.refresh called with an empty image");
             return;
@@ -2875,6 +2912,8 @@ export class Segmenter {
         var bounds = this.img.getBoundingClientRect();
         var boundsWidth = parseInt(bounds.width);
         var boundsHeight = parseInt(bounds.height);
+        // the panel is hidden, it is refreshed when it is shown again
+        if (!boundsWidth || !boundsHeight) return;
 
         if (paper.view) {
             var imgRatio = boundsWidth / this.img.naturalWidth;
@@ -2903,6 +2942,8 @@ export class Segmenter {
         const image = this.img.getBoundingClientRect();
         const width = Math.round(panel.width);
         const height = Math.round(panel.height);
+        // the panel is hidden, it is refreshed when it is shown again
+        if (!width || !height) return;
         if (paper.view.viewSize.width !== width || paper.view.viewSize.height !== height) {
             paper.view.viewSize = new Size(width, height);
         }
@@ -3722,44 +3763,33 @@ export class Segmenter {
     }
 
     splitRegionsByPath(path) {
-        this.regions.forEach(
-            function (region) {
-                // locked regions are not considered by the cut tool
-                if (region.locked) return;
-                let intersections = region.polygonPath.getIntersections(path);
-                if (intersections.length == 2) {
-                    // remove everything in the selection rectangle
-                    let newPath = region.polygonPath.subtract(path, {
-                        insert: true,
-                    });
-                    region.polygonPath.removeSegments();
-                    newPath.segments.forEach((s) => region.polygonPath.add(s));
-                    newPath.remove();
-                } else if (intersections.length > 2) {
-                    let compound = region.polygonPath.subtract(path, {
-                        insert: true,
-                    });
-                    region.polygonPath.removeSegments();
-                    compound.children[0].segments.forEach((s) =>
-                        region.polygonPath.add(s),
-                    );
-                    for (let i = 1; i < compound.children.length; i++) {
-                        let newRegion = this.createRegion(
-                            null,
-                            compound.children[i].segments,
-                            region.type,
-                            null,
-                            false,
-                        );
-                        newRegion.updateDataFromCanvas();
-                        compound.children[i].remove();
-                    }
-                    compound.remove();
-                }
-                region.refresh();
-                region.updateDataFromCanvas();
-            }.bind(this),
-        );
+        this.regions.forEach((region) => {
+            // locked regions are not considered by the cut tool
+            if (region.locked) return;
+            if (region.polygonPath.getIntersections(path).length < 2) return;
+
+            // remove everything in the selection rectangle;
+            // the result only has children if there are several pieces left
+            const result = region.polygonPath.subtract(path, { insert: false });
+            const [first, ...others] = (result.children || [result])
+                .filter((piece) => piece.segments.length)
+                .map((piece) => piece.segments.slice());
+            if (!first) return;
+
+            region.polygonPath.removeSegments();
+            region.polygonPath.addSegments(first);
+            others.forEach((segments) =>
+                this.createRegion(
+                    null,
+                    segments,
+                    region.type,
+                    null,
+                    false,
+                ).updateDataFromCanvas(),
+            );
+            region.refresh();
+            region.updateDataFromCanvas();
+        });
     }
 
     splitLinesByPath(path, lines = this.lines) {
@@ -3852,17 +3882,12 @@ export class Segmenter {
                                 });
                                 clip.remove();
                                 // we are left with 3 polygons,
-                                // calculating the determinant of the normals against their center point
+                                // calculating the determinant of the normals
+                                // against their center point
                                 // to determine on which side they are.
                                 if (ng.children) {
                                     let a = intersections[i].point,
                                         b = intersections[i + 1].point;
-                                    let fp =
-                                        line.baselinePath.firstSegment.point;
-                                    let lp =
-                                        line.baselinePath.lastSegment.point;
-                                    let fp2 = split.firstSegment.point;
-                                    let lp2 = split.lastSegment.point;
                                     // if we have more than 3 we don't know what to do with them
                                     for (let n in ng.children.slice(0, 3)) {
                                         let ip = ng.children[n].bounds.center;
@@ -3972,7 +3997,8 @@ export class Segmenter {
     }
 
     frontendMergeSelection() {
-        /* This is a frontend only merge selection. It is kept here in case we want to revive it at some point,
+        /* This is a frontend only merge selection. It is kept here in
+           case we want to revive it at some point,
            for instance when we want the frontend to talk to an older backend. */
 
         /* strategy is:
@@ -3990,10 +4016,13 @@ export class Segmenter {
         }
 
         this.selection.lines.sort(function (first, second) {
-            // let vector = first.baselinePath.segments[1].point.subtract(first.baselinePath.firstSegment.point);
+            // let vector = first.baselinePath.segments[1].point.subtract(
+            //     first.baselinePath.firstSegment.point);
             // let rightToLeft = Math.cos(vector.angle/180*Math.PI) < 0;  // right to left
-            // // if (vertical) return first.baselinePath.position.y - second.baselinePath.position.y; // td
-            // if (rightToLeft) return second.baselinePath.position.x - first.baselinePath.position.x;
+            // // if (vertical) return first.baselinePath.position.y -
+            // second.baselinePath.position.y; // td
+            // if (rightToLeft) return second.baselinePath.position.x -
+            // first.baselinePath.position.x;
             // else
             return (
                 first.baselinePath.position.x - second.baselinePath.position.x

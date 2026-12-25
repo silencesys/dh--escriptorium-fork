@@ -15,6 +15,7 @@ import tempfile
 from datetime import timedelta
 from unittest import mock
 
+from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -832,6 +833,10 @@ class TurnsTestCase(RemoteTestCase):
         first.refresh_from_db()
         self.assertEqual((first.status, first.task_id, first.held), (Job.QUEUED, 'task-1', {}))
         self.assertEqual(Job.objects.get(pk=second.pk).status, Job.WAITING)
+
+    def test_the_ghost_task_cleanup_knows_the_queue(self):
+        # upstream's cleanup_ghost_tasks takes a task waiting in any other for lost
+        self.assertIn(turns.QUEUE, [queue.name for queue in settings.CELERY_TASK_QUEUES])
 
     def test_another_users_training_is_not_held_back(self):
         Job.objects.create(user=self.user, status=Job.RUNNING)

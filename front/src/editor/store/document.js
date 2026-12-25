@@ -69,7 +69,6 @@ export const initialState = () => ({
 
     defaultTypes: {},
     loading: false,
-    segmentationOpened: false,
 
     // current mode of the Segmentation panel ("regions", "lines", or "masks"),
     // mirrored from the Segmenter instance so other panels can react to it
@@ -146,9 +145,6 @@ export const mutations = {
     setProjectName(state, projectName) {
         state.projectName = projectName;
     },
-    setSegmentationOpened(state) {
-        state.segmentationOpened = true;
-    },
     switchEditorPanel(state, { index, panel }) {
         let editorPanels = structuredClone(state.editorPanels);
         if (editorPanels[index] !== panel) {
@@ -172,11 +168,6 @@ export const mutations = {
         state.editorPanels = editorPanels;
         // Persist final value in user profile
         userProfile.set("editor-panels", editorPanels);
-        if (editorPanels.includes("segmentation")) {
-            // FIXME: This is a temporary solution until the issue
-            // with the segmentation canvas shifting is resolved.
-            window.location.reload();
-        }
     },
     reset(state) {
         Object.assign(state, initialState());
@@ -306,15 +297,6 @@ export const actions = {
         ) {
             // add to the end
             commit("addEditorPanel", panel);
-            if (panel === "segmentation") {
-                if (state.segmentationOpened) {
-                    // FIXME: This is a temporary solution until the issue
-                    // with the segmentation canvas shifting is resolved.
-                    window.location.reload();
-                } else {
-                    commit("setSegmentationOpened");
-                }
-            }
         } else if (state.editorPanels.length >= 3) {
             dispatch("alerts/addError", "Cannot view more than three panels", {
                 root: true,
@@ -677,24 +659,8 @@ export const actions = {
     /**
      * Switch an editor panel out for another one (new UI)
      */
-    switchEditorPanel({ commit, state }, { index, panel }) {
-        // handle switching out segmentation by reloading
-        if (
-            (panel === "segmentation" && state.segmentationOpened) ||
-            (state.editorPanels?.includes("segmentation") &&
-                (state.editorPanels[index] === "segmentation" ||
-                    panel === "segmentation"))
-        ) {
-            commit("switchEditorPanel", { index, panel });
-            // FIXME: This is a temporary solution until the issue
-            // with the segmentation canvas shifting is resolved.
-            window.location.reload();
-        } else {
-            commit("switchEditorPanel", { index, panel });
-            if (state.editorPanels.includes("segmentation")) {
-                commit("setSegmentationOpened");
-            }
-        }
+    switchEditorPanel({ commit }, { index, panel }) {
+        commit("switchEditorPanel", { index, panel });
     },
 
     /**

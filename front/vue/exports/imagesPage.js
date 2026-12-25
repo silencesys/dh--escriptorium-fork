@@ -1,8 +1,8 @@
-import Vue from "vue";
+import mountPage from "./mountPage";
 import store from "../store";
 import Images from "../pages/Images/Images.vue";
 
-export default new Vue({
+export default mountPage({
     el: "#images-page",
     store,
     components: {

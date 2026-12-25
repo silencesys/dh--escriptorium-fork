@@ -140,9 +140,28 @@ def build_highlighted_replacement_psql(mode, find_terms, replace_term, highlight
     if not replace_term:
         return None
 
+    if mode == REGEX_SEARCH_MODE:
+        return replace_highlighted_regex(find_terms, replace_term, highlighted_content)
+
     extra = {}
     if mode == WORD_BY_WORD_SEARCH_MODE:
         replace_term = replace_term.replace('\\', r'\\')
         extra = {"flags": re.IGNORECASE}
 
     return re.sub(r'<strong class="text-danger">%s</strong>' % find_terms, r'<strong class="text-success">%s</strong>' % replace_term, highlighted_content, **extra)
+
+
+def replace_highlighted_regex(find_terms, replace_term, highlighted_content):
+    """
+    PostgreSQL has already found the matches. Python is only needed for the
+    groups of the replacement, as its regular expressions are not the same: \\w
+    doesn't match Arabic vowel marks, for example.
+    """
+    def replace(highlighted):
+        match = re.fullmatch(find_terms, highlighted[1]) or re.fullmatch('(?s:.*)', highlighted[1])
+        try:
+            return f'<strong class="text-success">{match.expand(replace_term)}</strong>'
+        except re.error:  # the replacement uses groups, but Python found no match
+            return highlighted[0]
+
+    return re.sub('(?s)<strong class="text-danger">(.*?)</strong>', replace, highlighted_content)

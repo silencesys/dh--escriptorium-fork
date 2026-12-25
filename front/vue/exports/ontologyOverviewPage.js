@@ -1,8 +1,8 @@
-import Vue from "vue";
+import mountPage from "./mountPage";
 import store from "../store";
 import OntologyOverview from "../pages/OntologyOverview/OntologyOverview.vue";
 
-export default new Vue({
+export default mountPage({
     el: "#ontology-overview-page",
     store,
     components: {

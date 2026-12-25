@@ -1,15 +1,16 @@
 import store from "./index.js";
+import mountPage from "../../vue/exports/mountPage";
 import Editor from "../../vue/components/Editor.vue";
 import { loadVirtualKeyboard } from "../../vue/components/VirtualKeyboard/loadKeyboard";
 
-export var partVM = new Vue({
+mountPage({
     el: "#editor",
     store,
     components: {
         editor: Editor,
     },
+}).then(() => {
+    // the panels' virtual keyboard (window.enableVirtualKeyboard), once the
+    // editor shows: its own chunk, too big to hold the page back
+    loadVirtualKeyboard();
 });
-
-// the panels' virtual keyboard (window.enableVirtualKeyboard), once the
-// editor shows: its own chunk, too big to hold the page back
-loadVirtualKeyboard();

@@ -254,6 +254,7 @@ const actions = {
                 },
                 { root: true },
             );
+            commit("images/setSelectedParts", [], { root: true });
             dispatch("tasks/closeModal", "overwriteWarning", { root: true });
             dispatch("tasks/closeModal", "segment", { root: true });
             dispatch({ type: "sidebar/closeSidebar" }, { root: true });
@@ -736,6 +737,7 @@ const actions = {
                 },
                 { root: true },
             );
+            commit("images/setSelectedParts", [], { root: true });
             dispatch("tasks/closeModal", "align", { root: true });
             dispatch({ type: "sidebar/closeSidebar" }, { root: true });
             commit("setLoading", { key: "document", loading: false });
@@ -767,6 +769,7 @@ const actions = {
                 },
                 { root: true },
             );
+            commit("images/setSelectedParts", [], { root: true });
             dispatch("tasks/closeModal", "export", { root: true });
             dispatch({ type: "sidebar/closeSidebar" }, { root: true });
             commit("setLoading", { key: "document", loading: false });
@@ -871,6 +874,7 @@ const actions = {
                     },
                     { root: true },
                 );
+                commit("images/setSelectedParts", [], { root: true });
                 dispatch("tasks/closeModal", "segment", { root: true });
                 dispatch({ type: "sidebar/closeSidebar" }, { root: true });
                 commit("setLoading", { key: "document", loading: false });
@@ -903,6 +907,7 @@ const actions = {
                 },
                 { root: true },
             );
+            commit("images/setSelectedParts", [], { root: true });
             dispatch("tasks/closeModal", "transcribe", { root: true });
             dispatch({ type: "sidebar/closeSidebar" }, { root: true });
             await dispatch("refreshTranscriptions");
@@ -1045,7 +1050,10 @@ const actions = {
                 commit("setMainScript", mainScript);
                 commit("setReadDirection", readDirection);
                 commit("setTranscriptionFont", transcriptionFont || null);
-                commit("setEffectiveTranscriptionFont", documentResponse.data.effective_transcription_font || null);
+                commit(
+                    "setEffectiveTranscriptionFont",
+                    documentResponse.data.effective_transcription_font || null,
+                );
                 commit(
                     "setTags",
                     documentResponse.data.tags.map((tag) => ({

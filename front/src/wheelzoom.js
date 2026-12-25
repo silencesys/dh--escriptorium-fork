@@ -195,8 +195,11 @@ export class WheelZoom {
                     !this.legacyModeEnabled &&
                     this.getActiveTool() === "select" &&
                     event.button === 0 &&
-                    !event.target.closest("g, a, button, input, select, textarea, [contenteditable]");
-                // in case of mask over the element, bc we bind to document so event.target can be whatever
+                    !event.target.closest(
+                        "g, a, button, input, select, textarea, [contenteditable]",
+                    );
+                // in case of mask over the element, bc we bind to document
+                // so event.target can be whatever
                 if (
                     !emptyPan &&
                     (this.legacyModeEnabled || this.getActiveTool() !== "pan") &&
@@ -261,8 +264,13 @@ export class WheelZoom {
         return diff;
     }
 
+    firstVisibleTarget() {
+        // the elements of closed panels are no longer part of the document
+        return this.targets.find((target) => target.element.isConnected);
+    }
+
     zoomIn() {
-        var tr = this.targets[0].element.getBoundingClientRect();
+        var tr = this.firstVisibleTarget().element.getBoundingClientRect();
         var target = {
             x: tr.width / 2 - this.pos.x,
             y: tr.height / 2 - this.pos.y,
@@ -271,7 +279,7 @@ export class WheelZoom {
     }
 
     zoomOut() {
-        var tr = this.targets[0].element.getBoundingClientRect();
+        var tr = this.firstVisibleTarget().element.getBoundingClientRect();
         var target = {
             x: tr.width / 2 - this.pos.x,
             y: tr.height / 2 - this.pos.y,
@@ -368,7 +376,8 @@ export class WheelZoom {
 
     /** The pointer, in the zoomed element's pixels (as zoomTo takes it). */
     pointerIn(e) {
-        const bounds = (this.scrolling || this.targets[0]).element.getBoundingClientRect();
+        const { element } = this.scrolling || this.firstVisibleTarget();
+        const bounds = element.getBoundingClientRect();
         return { x: e.clientX - bounds.left, y: e.clientY - bounds.top };
     }
 
@@ -388,7 +397,7 @@ export class WheelZoom {
                     x: pending.pan.x / this.scale,
                     y: pending.pan.y / this.scale,
                 });
-                (this.scrolling || this.targets[0]).showMap(this.pos, this.scale);
+                (this.scrolling || this.firstVisibleTarget()).showMap(this.pos, this.scale);
             }
         });
         return pending;
@@ -473,7 +482,8 @@ export class WheelZoom {
      * sits outside its zoom container): `domElement` is the registered element.
      */
     panFrom(event, domElement) {
-        this.dragging = this.targets.find((t) => t.element === domElement) || this.targets[0];
+        this.dragging = this.targets.find((t) => t.element === domElement)
+            || this.firstVisibleTarget();
         this.draggable(event);
     }
 
@@ -495,7 +505,8 @@ export class WheelZoom {
             function (target, _i) {
                 target.update(this.pos, this.scale);
                 // if (this.rotationOrigin) {
-                //     target.rotationContainer.style.transformOrigin = this.rotationOrigin.x+'px '+this.rotationOrigin.y+'px';
+                //     target.rotationContainer.style.transformOrigin =
+                //         this.rotationOrigin.x+'px '+this.rotationOrigin.y+'px';
                 //     target.rotationContainer.style.transform = 'rotate('+this.angle+'deg)';
                 // }
             }.bind(this),

@@ -1,4 +1,5 @@
 <template>
+    <!-- eslint-disable max-len -->
     <p style="direction:ltr">
         Each line is a different transcription as checked in the transcription management window <i class="fas fa-cog" />
         <br>The colors represent the difference with the current transcription,
@@ -8,6 +9,7 @@
             red
         </font> characters are not present in the compared transcription.
     </p>
+    <!-- eslint-enable max-len -->
 </template>
 
 <script>

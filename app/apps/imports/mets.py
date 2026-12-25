@@ -3,6 +3,7 @@ import logging
 import os
 import zipfile
 from collections import namedtuple
+from unicodedata import normalize
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -39,6 +40,22 @@ SUPPORTED_IMAGE_MIMETYPES = ["image/gif", "image/jpeg", "image/png", "image/jp2"
 METSPage = namedtuple('METSPage', ['image', 'sources', 'metadata'], defaults=[None, {}, {}])
 
 
+def open_zip(file):
+    """
+    Some tools store UTF-8 names without saying so, and Python takes them for
+    CP437. macOS can also split a character like Ä into A and ¨. Here all names
+    are composed, so they can be compared with those in METS files.
+    """
+    try:
+        archive = zipfile.ZipFile(file, metadata_encoding='utf-8')
+    except UnicodeDecodeError:
+        archive = zipfile.ZipFile(file)
+    for info in archive.infolist():
+        info.filename = normalize('NFC', info.filename)
+    archive.NameToInfo = {info.filename: info for info in archive.infolist()}
+    return archive
+
+
 class METSProcessor:
     NAMESPACES = {"mets": "http://www.loc.gov/METS/", "mods": "http://www.loc.gov/mods/v3"}
 
@@ -54,7 +71,7 @@ class METSProcessor:
         self.url_validator = URLValidator()
 
     def retrieve_in_archive(self, filename):
-        with zipfile.ZipFile(self.archive) as archive:
+        with open_zip(self.archive) as archive:
             return archive.open(filename)
 
     def get_document_metadata(self):
@@ -165,6 +182,7 @@ class METSProcessor:
             return parent.get("USE")
 
     def handle_pointer_in_archive(self, href, mets_page_image, mets_page_sources, layer_name, layers_count):
+        href = normalize('NFC', href)
         try:
             file = self.retrieve_in_archive(href)
         except KeyError as e:

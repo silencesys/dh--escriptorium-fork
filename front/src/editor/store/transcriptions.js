@@ -74,8 +74,12 @@ export const actions = {
         }
     },
 
-    async bulkUpdate({ rootState }, transcriptions) {
-        let data = transcriptions.map((l) => {
+    /**
+     * `keepAnnotations` are the text annotations whose new positions the caller saves
+     * itself. Returns false if the lines could not be saved.
+     */
+    async bulkUpdate({ rootState }, { lines, keepAnnotations }) {
+        let data = lines.map((l) => {
             return {
                 pk: l.pk,
                 content: l.content,
@@ -88,11 +92,13 @@ export const actions = {
             await api.bulkUpdateLineTranscriptions(
                 rootState.document.id,
                 rootState.parts.pk,
-                { lines: data },
+                { lines: data, keep_annotations: keepAnnotations },
             );
             // No store update ????
+            return true;
         } catch (err) {
             console.log("couldn't update transcription lines", err);
+            return false;
         }
     },
 

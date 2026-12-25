@@ -1,4 +1,5 @@
 <template>
+    <!-- eslint-disable max-len -->
     <div>
         <p>
             <b>Left click</b> on the image to <u>create</u> new line, <b>Right click</b> to <b>add points</b> and <b>Left click</b> again to <u>finish</u> it.
@@ -34,10 +35,13 @@
             <br>The yellow trash button <i class="text-warning fas fa-trash" /> only <b>deletes</b> selected control <b>points</b>.
         </p>
     </div>
+    <!-- eslint-enable max-len -->
 </template>
 
 <script>
-export default {}
+export default {
+    name: "EscrHelp",
+}
 </script>
 
 <style scoped>
