@@ -13,8 +13,10 @@ import shutil
 import tarfile
 import tempfile
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
+import requests
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
@@ -685,6 +687,30 @@ class RunnerApiTestCase(RemoteTestCase):
                         data={'size': 6, 'sha256': 'bad'}, content_type='application/json')
         self.assertEqual(r.status_code, 409)
         self.assertNotIn(name, Job.objects.get(pk=self.job.pk).files)
+
+    def test_the_bundle_survives_a_broken_connection(self):
+        from escr_custom.remote import runner
+        data = b'0123456789'
+        write(os.path.join(self.job.work_dir, 'run-1.tar'), data)
+        Job.objects.filter(pk=self.job.pk).update(bundle={'name': 'run-1.tar'})
+        offsets = []
+
+        def request(method, url, params, **kwargs):
+            offsets.append(params['offset'])
+            if len(offsets) == 2:
+                raise requests.exceptions.ChunkedEncodingError('Connection broken')
+            return self.runner(self.job, self.token, 'get', 'run/1/bundle/', data=params)
+
+        api = runner.Api()
+        target = Path(MEDIA) / 'arrived.tar'
+        with mock.patch.object(api.session, 'request', side_effect=request), \
+                mock.patch.object(runner.time, 'sleep'), \
+                mock.patch('escr_custom.remote.views.BUNDLE_CHUNK', 4):
+            runner.download(api, 1, target, len(data), hashlib.sha256(data).hexdigest())
+        self.assertEqual(target.read_bytes(), data)
+        self.assertEqual(offsets, [0, 4, 4, 8])  # only the broken chunk again
+        r = self.runner(self.job, self.token, 'get', 'run/1/bundle/?offset=-1')
+        self.assertEqual(r.status_code, 400)
 
     def test_epoch_needs_its_files_and_plain_metrics(self):
         r = self.runner(self.job, self.token, 'post', 'run/1/epoch/',

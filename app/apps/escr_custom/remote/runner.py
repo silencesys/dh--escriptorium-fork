@@ -114,14 +114,18 @@ def heartbeat(api, run, done):
 
 
 def download(api, run, target, size, sha256):
-    response = api.call('GET', f'run/{run}/bundle/', stream=True)
-    if response.status_code != 200:
-        raise RuntimeError(f'Bundle: HTTP {response.status_code}')
+    """The bundle, in chunks, so a broken connection costs one chunk (`call`
+    asks for it again) and not the training."""
     digest = hashlib.sha256()
     with open(target, 'wb') as f:
-        for block in response.iter_content(1 << 20):
-            f.write(block)
-            digest.update(block)
+        while f.tell() < size:
+            response = api.call('GET', f'run/{run}/bundle/', params={'offset': f.tell()})
+            if response.status_code != 200:
+                raise RuntimeError(f'Bundle: HTTP {response.status_code}')
+            if not response.content:
+                break
+            f.write(response.content)
+            digest.update(response.content)
     if target.stat().st_size != size or digest.hexdigest() != sha256:
         raise RuntimeError('The bundle arrived damaged.')
 

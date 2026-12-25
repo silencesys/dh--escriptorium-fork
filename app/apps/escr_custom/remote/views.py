@@ -17,7 +17,7 @@ import re
 
 from django.conf import settings
 from django.db import transaction
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views import View
@@ -27,6 +27,7 @@ from escr_custom.training import stopping
 from .models import RemoteTrainingJob as Job
 
 CHUNK_MAX = 64 * 1024 * 1024
+BUNDLE_CHUNK = 32 * 1024 * 1024
 FILE_MAX = 8 * 1024 * 1024 * 1024
 JSON_MAX = 256 * 1024
 CHECKPOINT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.=-]{0,150}\.ckpt$')
@@ -98,12 +99,20 @@ class RunView(RunnerView):
 
 
 class BundleView(RunnerView):
+    """A chunk of the bundle, from `offset`; all of it without (older pods)."""
+
     def get(self, request):
         name = self.job.bundle.get('name')
         path = os.path.join(self.job.work_dir, name) if name else None
         if not path or not os.path.isfile(path):
             return error('No bundle.', 404)
-        return FileResponse(open(path, 'rb'), content_type='application/x-tar')
+        if 'offset' not in request.GET:
+            return FileResponse(open(path, 'rb'), content_type='application/x-tar')
+        if not request.GET['offset'].isdecimal():
+            return error('Bad offset.')
+        with open(path, 'rb') as f:
+            f.seek(int(request.GET['offset']))
+            return HttpResponse(f.read(BUNDLE_CHUNK), content_type='application/x-tar')
 
 
 class HeartbeatView(RunnerView):
