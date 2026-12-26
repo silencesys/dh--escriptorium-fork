@@ -10,10 +10,11 @@ built them. `Session.fit` then
 
 1. packs what the training needs (its settings and files, bundle.py) into a
    bundle for the pod;
-2. starts the pod, at the first fit: one GPU (the cheapest RunPod has free
-   within RUNPOD_MAX_GPU_PRICE and RUNPOD_MIN_GPU_MEMORY) running this deployment's
-   own image with runner.py, terminated by RunPod as soon as runner.py exits,
-   and stopped by RunPod at the deadline whatever happens here;
+2. starts the pod, at the first fit: one GPU (the first RunPod has free, in
+   the order of the user's choice (gpus.py), within RUNPOD_MAX_GPU_PRICE and
+   RUNPOD_MIN_GPU_MEMORY) running this deployment's own image with runner.py,
+   terminated by RunPod as soon as runner.py exits, and stopped by RunPod at
+   the deadline whatever happens here;
 3. waits, passing each epoch the pod reports (with its checkpoint, uploaded
    into the model's folder) to upstream's callbacks, which save the model's
    versions and tell the browser, as when training here;
@@ -41,6 +42,7 @@ from escr_custom.training import stopping
 from reporting.models import TaskReport
 
 from . import bundle, turns
+from .gpus import CHEAPEST, in_order
 from .models import RemoteTrainingJob as Job
 from .runpod import RunPod, RunPodError
 
@@ -228,9 +230,10 @@ def media_relative(path):
 class Session:
     """One remote training, for the lifetime of its Celery task."""
 
-    def __init__(self, job_pk, kind):
+    def __init__(self, job_pk, kind, gpu_choice=CHEAPEST):
         self.job_pk = job_pk
         self.kind = kind  # recognition or segmentation, as hooks.py names them
+        self.gpu_choice = gpu_choice
         self.canceled = False
         self.error = None
         self.closed = False
@@ -238,8 +241,8 @@ class Session:
         self._previous_handler = None
 
     @classmethod
-    def begin(cls, job_pk, task_id, kind):
-        session = cls(job_pk, kind)
+    def begin(cls, job_pk, task_id, kind, gpu_choice=CHEAPEST):
+        session = cls(job_pk, kind, gpu_choice)
         updates = {'worker_seen_at': timezone.now()}
         if task_id:
             updates['task_id'] = task_id
@@ -337,9 +340,9 @@ class Session:
                 'kind': self.kind, 'max_epochs': trainer.kwargs.get('max_epochs')}
 
     def _start_pod(self, job, bf16=False):
-        """Asks RunPod for a pod on the cheapest of our GPUs it has free (with
-        bf16, for a bf16 training), in the first cloud that has one; while none
-        is free, asks again."""
+        """Asks RunPod for a pod on the first of our GPUs it has free (with
+        bf16, for a bf16 training), in the order of the user's choice; while
+        none is free, asks again."""
         self._say(Job.LOOKING)
         token = job.new_token()
         client = self.client()
@@ -357,30 +360,29 @@ class Session:
             token_hash=job.token_hash, pod_requested_at=timezone.now(), status=Job.STARTING)
         attempt = 0
         while True:
-            for cloud in clouds():
-                for gpu in gpus[cloud]:
-                    attempt += 1
-                    now = timezone.now()
-                    deadline = now + timedelta(hours=settings.REMOTE_TRAINING_MAX_HOURS)
-                    body = pod_body(job, token, deadline, gpu['id'], cloud, gpu['blackwell'])
-                    Job.objects.filter(pk=job.pk).update(deadline=deadline, worker_seen_at=now)
-                    try:
-                        # one key per attempt: the client's own retries of it never
-                        # make a second pod, and RunPod does not replay a refusal
-                        pod = client.create_pod(body, idempotency_key=f'escr-{job.uid.hex}-{attempt}')
-                    except RunPodError as e:
-                        if not e.no_capacity:
-                            raise
-                        logger.info('Remote training %s: no %s free in %s cloud',
-                                    job.pk, gpu['id'], cloud.lower())
-                        continue
-                    # the pod's own time to start counts from here
-                    Job.objects.filter(pk=job.pk).update(
-                        pod_id=pod['id'], pod_cost_per_hour=pod.get('cost'), pod_requested_at=now,
-                        gpu=f"{gpu['name']} ({cloud.lower()})"[:100], message=Job.BOOTING)
-                    logger.info('Remote training %s: pod %s requested (%s, %s cloud, until %s)',
-                                job.pk, pod['id'], gpu['id'], cloud.lower(), deadline.isoformat())
-                    return
+            for cloud, gpu in in_order(gpus, self.gpu_choice):
+                attempt += 1
+                now = timezone.now()
+                deadline = now + timedelta(hours=settings.REMOTE_TRAINING_MAX_HOURS)
+                body = pod_body(job, token, deadline, gpu['id'], cloud, gpu['blackwell'])
+                Job.objects.filter(pk=job.pk).update(deadline=deadline, worker_seen_at=now)
+                try:
+                    # one key per attempt: the client's own retries of it never
+                    # make a second pod, and RunPod does not replay a refusal
+                    pod = client.create_pod(body, idempotency_key=f'escr-{job.uid.hex}-{attempt}')
+                except RunPodError as e:
+                    if not e.no_capacity:
+                        raise
+                    logger.info('Remote training %s: no %s free in %s cloud',
+                                job.pk, gpu['id'], cloud.lower())
+                    continue
+                # the pod's own time to start counts from here
+                Job.objects.filter(pk=job.pk).update(
+                    pod_id=pod['id'], pod_cost_per_hour=pod.get('cost'), pod_requested_at=now,
+                    gpu=f"{gpu['name']} ({cloud.lower()})"[:100], message=Job.BOOTING)
+                logger.info('Remote training %s: pod %s requested (%s, %s cloud, until %s)',
+                            job.pk, pod['id'], gpu['id'], cloud.lower(), deadline.isoformat())
+                return
             job = self._job()
             self._check_stop(job)
             waited = timezone.now() - job.pod_requested_at

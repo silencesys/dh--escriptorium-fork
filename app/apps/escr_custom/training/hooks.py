@@ -304,9 +304,11 @@ def _start(sender=None, task=None, kwargs=None, task_id=None, **_):
         _current['validation'] = _current['options']['validation']
     remote = kwargs.get(REMOTE_KWARG)
     if remote:
+        from escr_custom.remote.gpus import CHEAPEST
         from escr_custom.remote.session import Session
         try:
-            _current['remote'] = Session.begin(remote['job'], task_id, TRAINING_TASKS[name])
+            _current['remote'] = Session.begin(remote['job'], task_id, TRAINING_TASKS[name],
+                                               remote.get('gpu', CHEAPEST))
         except Exception as e:
             # Celery only logs a signal handler's errors: without a session
             # the training would quietly run on this worker's CPU instead

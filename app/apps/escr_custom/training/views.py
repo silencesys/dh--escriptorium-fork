@@ -6,13 +6,15 @@ task to the worker (see hooks.py).
 
 `target: "runpod"` sends the training to a rented GPU instead: the same task,
 queued for our remote-training worker, whose fit runs on a pod of its own
-(escr_custom/remote).
+(escr_custom/remote). `gpu` chooses which: "cheapest" (the default), "mid" or
+"fastest".
 """
 import inspect
 
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from escr_custom.remote import turns
+from escr_custom.remote.gpus import CHEAPEST, CHOICES
 from escr_custom.remote.models import RemoteTrainingJob
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
@@ -140,7 +142,7 @@ class CollectionTrainingView(APIView):
             return Response({'options': ['Training options are not available on this server.']},
                             status=status.HTTP_503_SERVICE_UNAVAILABLE)
         collection = get_object_or_404(VirtualCollection.objects.filter(owner=request.user), pk=pk)
-        data = {k: v for k, v in request.data.items() if k not in ('options', 'target')}
+        data = {k: v for k, v in request.data.items() if k not in ('options', 'target', 'gpu')}
 
         # the options first, so nothing is created for a refused request
         options = TrainingOptionsSerializer(
@@ -165,6 +167,10 @@ class CollectionTrainingView(APIView):
             if not remote_offered():
                 return Response({'target': ['Training on RunPod is not set up on this server.']},
                                 status=status.HTTP_400_BAD_REQUEST)
+            gpu = request.data.get('gpu') or CHEAPEST
+            if gpu not in CHOICES:
+                return Response({'target': [f'The GPU is one of: {", ".join(CHOICES)}.']},
+                                status=status.HTTP_400_BAD_REQUEST)
 
         serializer_class, task_name = JOBS[self.job]
         serializer = serializer_class(data=data, context={'request': request, 'collection': collection})
@@ -181,7 +187,7 @@ class CollectionTrainingView(APIView):
             # it waits its user's turn (remote/turns.py), sent now if it is theirs
             job = RemoteTrainingJob.objects.create(user=request.user, model=serializer.model,
                                                    status=RemoteTrainingJob.WAITING)
-            turns.hold(job, task_name, {**kwargs, hooks.REMOTE_KWARG: {'job': job.pk}})
+            turns.hold(job, task_name, {**kwargs, hooks.REMOTE_KWARG: {'job': job.pk, 'gpu': gpu}})
             waiting = job.pk not in turns.try_send_next(request.user.pk)
             return Response({'status': 'training waiting' if waiting else 'training queued',
                              'waiting': waiting, 'model_id': serializer.model.pk, 'target': target})

@@ -22,6 +22,7 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from escr_custom.remote import bundle, reaper, turns
+from escr_custom.remote.gpus import in_order
 from escr_custom.remote.models import RemoteTrainingJob as Job
 from escr_custom.remote.runpod import RunPod, RunPodError
 from escr_custom.remote.session import (
@@ -300,6 +301,31 @@ class PodTestCase(SimpleTestCase):
                                      ('RTX 5000 Ada', False), ('RTX PRO 4500', True), ('RTX 5090', True)])
         gpu_types.assert_called_once()
 
+    def test_the_users_choice_orders_the_gpus(self):
+        def gpus(*found):
+            return [{'id': gpu_id, 'name': name, 'price': price} for gpu_id, name, price in found]
+
+        a4000 = ('NVIDIA RTX A4000', 'RTX A4000', 0.25)
+        rtx3090 = ('NVIDIA GeForce RTX 3090', 'RTX 3090', 0.5)
+        a40 = ('NVIDIA A40', 'A40', 0.59)
+        l4 = ('NVIDIA L4', 'L4', 0.69)
+        mig = ('NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb', 'PRO 6000 MIG 24GB', 0.69)
+        l40 = ('NVIDIA L40', 'L40', 0.82)
+        rtx4090 = ('NVIDIA GeForce RTX 4090', 'RTX 4090', 0.89)
+        found = {'SECURE': gpus(a4000, rtx3090, a40, l4, mig, l40, rtx4090),
+                 'COMMUNITY': gpus(rtx4090)}
+
+        def order(choice):
+            return [f"{gpu['name']} {cloud[0]}" for cloud, gpu in in_order(found, choice)]
+
+        self.assertEqual(order('cheapest'), ['RTX A4000 S', 'RTX 3090 S', 'A40 S', 'L4 S', 'PRO 6000 MIG 24GB S',
+                                             'L40 S', 'RTX 4090 S', 'RTX 4090 C'])
+        self.assertEqual(order('mid'), ['RTX 3090 S', 'A40 S', 'L40 S', 'RTX 4090 S', 'RTX 4090 C',
+                                        'RTX A4000 S', 'L4 S', 'PRO 6000 MIG 24GB S'])
+        # the fastest card in either cloud before the next card
+        self.assertEqual(order('fastest'), ['RTX 4090 S', 'RTX 4090 C', 'L40 S', 'A40 S', 'RTX 3090 S',
+                                            'RTX A4000 S', 'L4 S', 'PRO 6000 MIG 24GB S'])
+
     @override_settings(RUNPOD_IMAGE_CUDA13='ghcr.io/o/r:pod-cu130-sha-1')
     def test_blackwell_gets_the_cuda13_image(self):
         job = Job(pk=7, user_id=1)
@@ -561,11 +587,11 @@ class SessionTestCase(RemoteTestCase):
                 trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
         self.assertEqual(self.runpod.terminated, ['pod1'])
 
-    def start(self, folder, refusals):
+    def start(self, folder, refusals, gpu_choice='cheapest'):
         """A fit whose pod RunPod gives after turning down the first refusals."""
         self.runpod.free_after = refusals
         job = Job.objects.create(user=self.user)
-        session = Session.begin(job.pk, 'task-1', 'recognition')
+        session = Session.begin(job.pk, 'task-1', 'recognition', gpu_choice)
         arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
         trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, folder))]})
 
@@ -589,6 +615,19 @@ class SessionTestCase(RemoteTestCase):
         with mock.patch.object(Session, '_sleep', side_effect=fail), self.assertRaises(RemoteTrainingError):
             trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
         self.assertTrue(self.runpod.bf16)
+
+    def test_the_users_choice_of_gpu_is_rented(self):
+        found = [{'id': 'NVIDIA RTX A4000', 'name': 'RTX A4000', 'price': 0.25, 'blackwell': False},
+                 {'id': 'NVIDIA GeForce RTX 4090', 'name': 'RTX 4090', 'price': 0.89, 'blackwell': False}]
+        with mock.patch.object(self.runpod, 'gpus', return_value=found):
+            job = self.start('m12', refusals=0, gpu_choice='fastest')
+        self.assertEqual(job.gpu, 'RTX 4090 (secure)')
+
+    def test_the_task_hands_the_choice_to_the_session(self):
+        for remote, choice in (({'job': 1, 'gpu': 'fastest'}, 'fastest'), ({'job': 1}, 'cheapest')):
+            with mock.patch.object(Session, 'begin') as begin, mock.patch.dict(hooks._current):
+                hooks._start(task_id='t', task=tasks.train_from_collection, kwargs={hooks.REMOTE_KWARG: remote})
+            self.assertEqual(begin.call_args.args[3], choice)
 
     def test_no_free_gpu_tries_the_next_gpu(self):
         job = self.start('m5', refusals=1)
@@ -816,7 +855,7 @@ class ApiTestCase(CoreFactoryTestCase):
         self.assertEqual((job.status, job.task_id), (Job.QUEUED, 'task-9'))
         self.assertEqual(apply_async.call_args.kwargs['queue'], 'remote-gpu')
         kwargs = apply_async.call_args.kwargs['kwargs']
-        self.assertEqual(kwargs[hooks.REMOTE_KWARG], {'job': job.pk})
+        self.assertEqual(kwargs[hooks.REMOTE_KWARG], {'job': job.pk, 'gpu': 'cheapest'})
         self.assertEqual(kwargs[hooks.OPTIONS_KWARG], {'epochs': 5})
         self.assertNotIn('target', kwargs)
 
@@ -829,7 +868,15 @@ class ApiTestCase(CoreFactoryTestCase):
         apply_async.assert_not_called()
         job = Job.objects.get(user=self.user, status=Job.WAITING)
         self.assertEqual(job.held['task'], 'train_from_collection')
-        self.assertEqual(job.held['kwargs'][hooks.REMOTE_KWARG], {'job': job.pk})
+        self.assertEqual(job.held['kwargs'][hooks.REMOTE_KWARG], {'job': job.pk, 'gpu': 'cheapest'})
+
+    def test_the_users_choice_of_gpu(self):
+        with mock.patch.object(tasks.train_from_collection, 'apply_async',
+                               return_value=mock.Mock(id='task-9')) as apply_async:
+            response = self.post(target='runpod', gpu='fastest')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(apply_async.call_args.kwargs['kwargs'][hooks.REMOTE_KWARG]['gpu'], 'fastest')
+        self.assertEqual(self.post(target='runpod', gpu='H100').status_code, 400)
 
     def test_unknown_target(self):
         self.assertEqual(self.post(target='colab').status_code, 400)

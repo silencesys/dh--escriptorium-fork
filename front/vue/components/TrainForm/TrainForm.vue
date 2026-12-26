@@ -41,6 +41,28 @@
                 {{ targetHint }}
             </p>
         </div>
+        <div
+            v-if="target === 'runpod'"
+            class="escr-form-field escr-train-gpu"
+            role="group"
+            aria-label="GPU"
+        >
+            <span
+                class="escr-field-label"
+                aria-hidden="true"
+            >
+                GPU
+            </span>
+            <EscrSegmentedButtonGroup
+                name="train-gpu-toggle"
+                :disabled="isSubmitting"
+                :options="gpuOptions"
+                :on-change-selection="onChangeGpu"
+            />
+            <p class="escr-train-hint">
+                {{ gpuHint }}
+            </p>
+        </div>
         <EscrTextField
             class="escr-model-name"
             label="Name"
@@ -160,6 +182,8 @@ export default {
             // "server", or "runpod" for a rented GPU (when the server offers it)
             target: "server",
             remote: null,
+            // which rented GPU to try first: "cheapest", "mid" or "fastest"
+            gpu: "cheapest",
             form: {
                 model_name: "",
                 model: null,
@@ -273,14 +297,28 @@ export default {
             if (this.target !== "runpod") {
                 return "Trains on this server, in turn with other trainings.";
             }
-            const { max_price: price, min_memory: memory, max_hours: hours } = this.remote;
-            const rented = `GPU (the cheapest free with ${memory} GB or more, ` +
-                `up to $${price} an hour)`;
             const start = this.remoteBusy
                 ? "It waits until your training on RunPod ends, then a rented " +
-                    `${rented} starts for it, in turn with other people's trainings`
-                : `A rented ${rented} starts for this training (a few minutes)`;
-            return `${start} and is removed as soon as it ends; at most ${hours} hours.`;
+                    "GPU starts for it, in turn with other people's trainings"
+                : "A rented GPU starts for this training (a few minutes)";
+            return `${start} and is removed as soon as it ends; ` +
+                `at most ${this.remote.max_hours} hours.`;
+        },
+        gpuOptions() {
+            return [
+                { label: "Cheapest", value: "cheapest" },
+                { label: "Mid-range", value: "mid" },
+                { label: "Fastest", value: "fastest" },
+            ].map((option) => ({ ...option, selected: this.gpu === option.value }));
+        },
+        gpuHint() {
+            const { max_price: price, min_memory: memory } = this.remote;
+            const first = {
+                cheapest: "The cheapest one free",
+                mid: "A mid-range one, such as an RTX 3090 or A40, or another if none is free",
+                fastest: "The fastest one free, such as an RTX 4090",
+            }[this.gpu];
+            return `${first}; ${memory} GB or more, up to $${price} an hour.`;
         },
         modelTypeOptions() {
             return [
@@ -347,7 +385,7 @@ export default {
                     const { data } = await trainCollectionWithOptions(
                         this.currentCollection.id,
                         this.modelType,
-                        { ...payload, options: this.options, target: "runpod" },
+                        { ...payload, options: this.options, target: "runpod", gpu: this.gpu },
                     );
                     waiting = !!data?.waiting;
                     this.remote.active += 1;
@@ -406,6 +444,12 @@ export default {
          */
         onChangeTarget(val) {
             this.target = val;
+        },
+        /**
+         * Input handler for the GPU toggle
+         */
+        onChangeGpu(val) {
+            this.gpu = val;
         },
         /**
          * Input handler for name text field

@@ -109,7 +109,8 @@ RUNPOD_MIN_CUDA = os.getenv('RUNPOD_MIN_CUDA', '12.6')
 RUNPOD_DISK_GB = int(os.getenv('RUNPOD_DISK_GB', 40))
 # the GPUs a training may get: every type RunPod rents for at most this many USD
 # an hour in the cloud tried, with at least RUNPOD_MIN_GPU_MEMORY GB; the
-# cheapest one free
+# user chooses whether the cheapest, a mid-range or the fastest one is tried first
+# (remote/gpus.py)
 RUNPOD_MAX_GPU_PRICE = float(os.getenv('RUNPOD_MAX_GPU_PRICE', 1))
 RUNPOD_MIN_GPU_MEMORY = int(os.getenv('RUNPOD_MIN_GPU_MEMORY', 16))
 # names our pods start with; the reaper terminates pods so named that no

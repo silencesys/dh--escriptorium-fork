@@ -124,12 +124,18 @@ layer at first, which is much cheaper than training from scratch.
 ## Training on RunPod
 
 The training page can send a training to a rented GPU instead of this
-server: one GPU on RunPod (the cheapest RunPod has free with at least
-`RUNPOD_MIN_GPU_MEMORY` GB, for at most `RUNPOD_MAX_GPU_PRICE` an hour,
-read from RunPod's catalog at each training), started for that
-training alone and terminated as soon as it ends. Everything else stays here: the ground truth
+server: one GPU on RunPod (with at least `RUNPOD_MIN_GPU_MEMORY` GB, for at
+most `RUNPOD_MAX_GPU_PRICE` an hour, read from RunPod's catalog at each
+training), started for that training alone and terminated as soon as it ends. Everything else stays here: the ground truth
 is read and the dataset compiled on this server, the model's versions and
 progress appear as usual, and the finished model lands in the models list.
+
+The user chooses the GPU: **cheapest** (the lowest price first), **mid-range**
+(RTX 3090, A40, RTX A6000...) or **fastest** (RTX 4090, L40...). All three stay
+within `RUNPOD_MAX_GPU_PRICE`, and when none of the chosen group is free, the
+other GPUs are tried: mid-range goes on to the fast ones, then the slow ones.
+The groups are in `remote/gpus.py`; a card RunPod adds counts as slow until it
+is listed there. `remote_training_check` prints the order of each choice.
 
 How it works (`app/apps/escr_custom/remote/`):
 
@@ -250,7 +256,7 @@ Settings (`variables.env`, except the key and registry in `runpod.env`):
 | `REMOTE_TRAINING_SILENCE_MINUTES` | 15 | silence from a pod before its training fails |
 | `REMOTE_TRAINING_PRECISION` | (server's) | Lightning's precision on the pod, unless the training chooses 32-bit or bf16 in its settings (GPU group). Leave it empty for VGSL recognition: with `bf16-mixed` its LSTM layers ran 6× slower (398 s an epoch against 68 s, RTX 4000 Ada) |
 | `REMOTE_TRAINING_LOAD_THREADS` | 4 | data loading workers on the pod |
-| `RUNPOD_MAX_GPU_PRICE` | 1 | the most a training's GPU may cost, in USD an hour at RunPod's list price in the cloud tried; the cheapest free GPU is rented. Tesla (V100, T4) and AMD GPUs are never rented, and a bf16 training gets no GPU older than Ampere; Blackwell ones (RTX 50xx, RTX PRO) only with `RUNPOD_IMAGE_CUDA13` |
+| `RUNPOD_MAX_GPU_PRICE` | 1 | the most a training's GPU may cost, in USD an hour at RunPod's list price in the cloud tried, whichever GPU the user chooses. Tesla (V100, T4) and AMD GPUs are never rented, and a bf16 training gets no GPU older than Ampere; Blackwell ones (RTX 50xx, RTX PRO) only with `RUNPOD_IMAGE_CUDA13` |
 | `RUNPOD_MIN_GPU_MEMORY` | 16 | the least memory of a training's GPU, in GB: with 16 GB large batches may not fit |
 | `RUNPOD_CLOUD` | `SECURE` | where pods may run, in order: `SECURE` (RunPod's data centers), `COMMUNITY` (hosts run by others, cheaper, more often free), or `SECURE,COMMUNITY` |
 | `RUNPOD_IMAGE` | `ESCR_IMAGE`'s `:pod-<tag>` | the pods' image; must be built with the server's (`deploy/pod`) |

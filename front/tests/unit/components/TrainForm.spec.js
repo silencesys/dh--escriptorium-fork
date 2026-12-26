@@ -27,8 +27,28 @@ describe("TrainForm target", () => {
         const options = TrainForm.computed.targetOptions.call(vm);
         expect(options.map((o) => [o.value, o.selected]))
             .toEqual([["runpod", true], ["server", false]]);
-        expect(TrainForm.computed.targetHint.call(vm))
-            .toContain("GPU (the cheapest free with 16 GB or more, up to $1 an hour)");
+        expect(TrainForm.computed.targetHint.call(vm)).toContain("at most 4 hours");
+    });
+
+    it("rents the cheapest GPU unless the user chooses another", async () => {
+        const vm = await mounted({ remote: { available: true, ...remote } });
+        const selected = () => TrainForm.computed.gpuOptions.call(vm)
+            .filter((o) => o.selected).map((o) => o.value);
+        expect(selected()).toEqual(["cheapest"]);
+        expect(TrainForm.computed.gpuHint.call(vm))
+            .toBe("The cheapest one free; 16 GB or more, up to $1 an hour.");
+
+        TrainForm.methods.onChangeGpu.call(vm, "fastest");
+        expect(selected()).toEqual(["fastest"]);
+        expect(TrainForm.computed.gpuHint.call(vm)).toContain("RTX 4090");
+
+        const { trainCollectionWithOptions } = require("../../../src/api/customTraining");
+        trainCollectionWithOptions.mockResolvedValue({ data: {} });
+        vm.currentCollection = { id: 3 };
+        vm.$store = { dispatch: jest.fn() };
+        await TrainForm.methods.submitTraining.call(vm);
+        expect(trainCollectionWithOptions).toHaveBeenCalledWith(3, "recognizer",
+            { options: {}, target: "runpod", gpu: "fastest" });
     });
 
     it("stays on this server when the user's RunPod trainings are all taken", async () => {

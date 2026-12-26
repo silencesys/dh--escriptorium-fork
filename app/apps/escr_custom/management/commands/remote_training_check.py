@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from escr_custom.remote.gpus import CHOICES, in_order
 from escr_custom.remote.runpod import RunPod, RunPodError
 from escr_custom.remote.session import clouds, min_cuda, missing_settings
 
@@ -42,7 +43,7 @@ class Command(BaseCommand):
                                'in RUNPOD_CLOUD.')
         for cloud in ('SECURE', 'COMMUNITY'):
             used = 'tried' if cloud in clouds() else 'not in RUNPOD_CLOUD'
-            self.stdout.write(f'{cloud} cloud ({used}), GPUs in the order tried: ' + (', '.join(
+            self.stdout.write(f'{cloud} cloud ({used}), GPUs from the cheapest: ' + (', '.join(
                 f"{gpu['name']} ({gpu['memory']} GB, ${gpu['price']:g}/h"
                 f"{', CUDA 13 image' if gpu['blackwell'] else ''})" for gpu in gpus[cloud]) or 'none'))
             try:
@@ -57,6 +58,10 @@ class Command(BaseCommand):
                 cuda = [c.get('version') for c in gpu.get('cudaVersions') or [] if c.get('available')]
                 self.stdout.write(f'  {gpu_id}: {gpu.get("availability", "NONE")}, '
                                   f'host CUDA {", ".join(cuda) or "-"}')
+        for choice in CHOICES:
+            order = in_order({cloud: gpus[cloud] for cloud in clouds()}, choice)
+            self.stdout.write(f'Order tried for "{choice}": ' + ', '.join(
+                f"{gpu['name']} ({cloud.lower()}, ${gpu['price']:g}/h)" for cloud, gpu in order))
         ours = [p for p in pods if (p.get('name') or '').startswith(f'{settings.RUNPOD_POD_PREFIX}-')]
         self.stdout.write(f'Pods in the account: {len(pods)}, named like ours: {len(ours)}')
         for pod in ours:
