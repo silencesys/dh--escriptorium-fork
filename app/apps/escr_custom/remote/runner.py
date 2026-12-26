@@ -23,6 +23,7 @@ import logging
 import os
 import pickle
 import shutil
+import subprocess
 import sys
 import tarfile
 import threading
@@ -54,6 +55,10 @@ UNREACHABLE_SECONDS = 15 * 60
 
 class Stop(Exception):
     """The server ended the training, or no longer knows it."""
+
+
+class NoGpu(RuntimeError):
+    """This pod's GPU cannot be used: the server tries another pod."""
 
 
 class Api:
@@ -244,12 +249,29 @@ def cpus():
     return float(len(os.sched_getaffinity(0)))
 
 
-def train(api, run, size, sha256):
+def check_gpu():
+    """Raises NoGpu, with PyTorch's own reason and the host's driver."""
     import torch
-    if not torch.cuda.is_available():
-        raise RuntimeError('No usable GPU on the pod (is its driver older than this '
-                           'PyTorch build needs? see RUNPOD_MIN_CUDA; is RUNPOD_IMAGE the pod '
-                           'image?).')
+    if torch.cuda.is_available():
+        return
+    try:
+        torch.cuda.init()  # is_available only says no; this says why
+        reason = 'no reason given'
+    except Exception as e:
+        reason = str(e)
+    try:
+        smi = subprocess.run(['nvidia-smi', '--query-gpu=name,driver_version', '--format=csv,noheader'],
+                             capture_output=True, text=True, timeout=30)
+        host = (smi.stdout + smi.stderr).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        host = f'nvidia-smi: {type(e).__name__}'
+    raise NoGpu(f'No usable GPU on the pod: {reason} (GPU and driver: {host or "none"}; '
+                f'PyTorch {torch.__version__} for CUDA {torch.version.cuda})')
+
+
+def train(api, run, size, sha256):
+    check_gpu()
+    import torch
     from kraken.train import KrakenTrainer
     from lightning.pytorch.callbacks import ModelCheckpoint
 
@@ -329,6 +351,10 @@ def main():
             except Stop as e:
                 log.info('Stopping: %s', e)
                 return 0
+            except NoGpu as e:
+                log.error('%s', e)
+                api.json('POST', f'run/{run}/fail/', {'error': str(e)[-3000:], 'no_gpu': True})
+                return 1
             except Exception:
                 trace = traceback.format_exc()
                 log.error('Run %s failed:\n%s', run, trace)

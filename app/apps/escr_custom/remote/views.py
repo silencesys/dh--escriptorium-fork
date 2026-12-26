@@ -247,13 +247,14 @@ class DoneView(RunnerView):
 class FailView(RunnerView):
     def post(self, request):
         try:
-            message = str(self.body().get('error') or 'No reason given.')[:4000]
+            data = self.body()
         except ValueError:
-            message = 'No reason given.'
+            data = {}
+        message = str(data.get('error') or 'No reason given.')[:4000]
         with transaction.atomic():
             job = Job.objects.select_for_update().get(pk=self.job.pk)
             if job.run_state == Job.RUN_RUNNING:
                 job.run_state = Job.RUN_FAILED
-                job.result = {'error': message}
+                job.result = {'error': message, 'no_gpu': data.get('no_gpu') is True}
                 job.save(update_fields=['run_state', 'result'])
         return JsonResponse({'ok': True})

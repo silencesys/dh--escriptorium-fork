@@ -241,6 +241,27 @@ class PaceTestCase(SimpleTestCase):
             self.assertEqual(runner.cpus(), 3)
 
 
+class NoGpuTestCase(SimpleTestCase):
+    """A pod whose GPU PyTorch cannot use (runner.py)."""
+
+    def test_it_says_why_and_ends_the_pod(self):
+        from escr_custom.remote import runner
+        api = mock.Mock()
+        api.json.side_effect = [{'run': 1, 'size': 1, 'sha256': 'x'}, {}]
+        smi = mock.Mock(stdout='NVIDIA A40, 535.154.05\n', stderr='')
+        with mock.patch.multiple(runner, SERVER='https://x', JOB='j', TOKEN='t', Api=lambda: api), \
+                mock.patch.object(runner, 'heartbeat'), \
+                mock.patch.object(runner.subprocess, 'run', return_value=smi), \
+                mock.patch('torch.cuda.is_available', return_value=False), \
+                mock.patch('torch.cuda.init', side_effect=RuntimeError('Error 802: system not yet initialized')), \
+                self.assertLogs('escr-runner'):
+            self.assertEqual(runner.main(), 1)
+        method, path, payload = api.json.call_args.args
+        self.assertEqual((method, path, payload['no_gpu']), ('POST', 'run/1/fail/', True))
+        self.assertIn('Error 802', payload['error'])
+        self.assertIn('NVIDIA A40, 535.154.05', payload['error'])
+
+
 @override_settings(**REMOTE)
 class PodTestCase(SimpleTestCase):
 
@@ -509,6 +530,42 @@ class SessionTestCase(RemoteTestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, Job.FAILED)
         self.assertEqual(self.runpod.terminated, ['pod1'])
+
+    def unusable_gpus(self, folder, count):
+        """A fit whose first `count` pods have no usable GPU; the next one fails otherwise."""
+        job = Job.objects.create(user=self.user)
+        session = Session.begin(job.pk, 'task-1', 'recognition')
+        arrow = write(os.path.join(MEDIA, 'tmp', 'train.arrow'))
+        trainer = RemoteTrainer(session, {'callbacks': [self.checkpoint(os.path.join(MEDIA, folder))]})
+        tokens = [f'token-{i}' for i in range(1, 5)]
+
+        def pod(seconds):
+            number = len(self.runpod.created)
+            token = tokens[number - 1]
+            if number > 1:  # the dropped pod gets no work
+                self.assertEqual(self.runner(job, tokens[number - 2], 'get', 'run/').status_code, 403)
+            self.assertEqual(self.runner(job, token, 'get', 'run/').json()['run'], 1)
+            unusable = number <= count
+            self.runner(job, token, 'post', 'run/1/fail/', content_type='application/json',
+                        data={'error': 'Error 802' if unusable else 'stop', 'no_gpu': unusable})
+
+        with mock.patch('escr_custom.remote.models.secrets.token_urlsafe', side_effect=tokens), \
+                mock.patch.object(Session, '_sleep', side_effect=pod), \
+                self.assertRaises(RemoteTrainingError) as failure:
+            trainer.fit(ModuleRecipe(dict, {}), DataRecipe(dict, DataConfig(training_data=[arrow])))
+        return str(failure.exception)
+
+    def test_an_unusable_gpu_is_replaced(self):
+        self.assertIn('stop', self.unusable_gpus('m13', 1))
+        self.assertEqual([body['gpu']['id'] for body, _ in self.runpod.created],
+                         ['NVIDIA RTX A5000', 'NVIDIA RTX A4000'])
+        # another key, or RunPod would answer with the first pod
+        self.assertEqual(len({key for _, key in self.runpod.created}), 2)
+        self.assertEqual(self.runpod.terminated, ['pod1', 'pod2'])
+
+    def test_unusable_gpus_end_the_training_after_three_pods(self):
+        self.assertIn('Error 802', self.unusable_gpus('m14', 5))
+        self.assertEqual(self.runpod.terminated, ['pod1', 'pod2', 'pod3'])
 
     def test_a_cancel_ends_the_pod(self):
         job = Job.objects.create(user=self.user)

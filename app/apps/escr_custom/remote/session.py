@@ -58,10 +58,16 @@ POD_CHECK_SECONDS = 60
 CAPACITY_RETRY_SECONDS = 60
 # how long the pod waits for the task's next fit before it ends itself
 IDLE_SECONDS = 600
+# how many pods a fit may get, when their GPUs turn out to be unusable
+MAX_PODS = 3
 
 
 class RemoteTrainingError(Exception):
     """The remote part of a training failed; upstream's task reports it."""
+
+
+class UnusableGpu(RemoteTrainingError):
+    """The pod's host has a GPU that PyTorch cannot use; another may do."""
 
 
 class RemoteTrainingCanceled(BaseException):
@@ -239,6 +245,9 @@ class Session:
         self.closed = False
         self._client = None
         self._previous_handler = None
+        self._attempts = 0  # pods asked for
+        self._gpu = None  # the pod's (cloud, GPU id)
+        self._unusable = []  # those whose pod had no usable GPU
 
     @classmethod
     def begin(cls, job_pk, task_id, kind, gpu_choice=CHEAPEST):
@@ -289,12 +298,22 @@ class Session:
             run_dir = media_relative(checkpoint.dirpath)
             self._say(Job.PACKING)
             info = self._write_bundle(job, run, trainer, module, data, checkpoint)
+            bf16 = str(trainer.kwargs.get('precision', '')).startswith('bf16')
             if not job.pod_id:
-                self._start_pod(job, str(trainer.kwargs.get('precision', '')).startswith('bf16'))
-            Job.objects.filter(pk=job.pk).update(
-                run=run, run_state=Job.RUN_PENDING, run_dir=run_dir, bundle=info,
-                events=[], result={}, files=[], worker_seen_at=timezone.now())
-            self._wait(trainer, checkpoint, run)
+                self._start_pod(job, bf16)
+            while True:
+                Job.objects.filter(pk=job.pk).update(
+                    run=run, run_state=Job.RUN_PENDING, run_dir=run_dir, bundle=info,
+                    events=[], result={}, files=[], worker_seen_at=timezone.now())
+                try:
+                    self._wait(trainer, checkpoint, run)
+                    break
+                except UnusableGpu as e:
+                    self._unusable.append(self._gpu)
+                    if len(self._unusable) >= MAX_PODS:
+                        raise
+                    self._drop_pod(e)
+                    self._start_pod(job, bf16)
         except RemoteTrainingCanceled:
             self.close(Job.CANCELED, 'Canceled.')
             raise
@@ -341,8 +360,8 @@ class Session:
 
     def _start_pod(self, job, bf16=False):
         """Asks RunPod for a pod on the first of our GPUs it has free (with
-        bf16, for a bf16 training), in the order of the user's choice; while
-        none is free, asks again."""
+        bf16, for a bf16 training), in the order of the user's choice, those
+        that proved unusable last; while none is free, asks again."""
         self._say(Job.LOOKING)
         token = job.new_token()
         client = self.client()
@@ -358,10 +377,11 @@ class Session:
         # the token works from now on, so the pod is never refused
         Job.objects.filter(pk=job.pk).update(
             token_hash=job.token_hash, pod_requested_at=timezone.now(), status=Job.STARTING)
-        attempt = 0
+        order = sorted(in_order(gpus, self.gpu_choice),
+                       key=lambda pair: (pair[0], pair[1]['id']) in self._unusable)
         while True:
-            for cloud, gpu in in_order(gpus, self.gpu_choice):
-                attempt += 1
+            for cloud, gpu in order:
+                self._attempts += 1
                 now = timezone.now()
                 deadline = now + timedelta(hours=settings.REMOTE_TRAINING_MAX_HOURS)
                 body = pod_body(job, token, deadline, gpu['id'], cloud, gpu['blackwell'])
@@ -369,13 +389,14 @@ class Session:
                 try:
                     # one key per attempt: the client's own retries of it never
                     # make a second pod, and RunPod does not replay a refusal
-                    pod = client.create_pod(body, idempotency_key=f'escr-{job.uid.hex}-{attempt}')
+                    pod = client.create_pod(body, idempotency_key=f'escr-{job.uid.hex}-{self._attempts}')
                 except RunPodError as e:
                     if not e.no_capacity:
                         raise
                     logger.info('Remote training %s: no %s free in %s cloud',
                                 job.pk, gpu['id'], cloud.lower())
                     continue
+                self._gpu = (cloud, gpu['id'])
                 # the pod's own time to start counts from here
                 Job.objects.filter(pk=job.pk).update(
                     pod_id=pod['id'], pod_cost_per_hour=pod.get('cost'), pod_requested_at=now,
@@ -394,6 +415,18 @@ class Session:
             Job.objects.filter(pk=job.pk).update(
                 message=Job.NO_GPU_FREE, worker_seen_at=timezone.now())
             self._sleep(CAPACITY_RETRY_SECONDS)
+
+    def _drop_pod(self, error):
+        """Terminates a pod whose GPU is unusable, before asking for another."""
+        job = self._job()
+        logger.warning('Remote training %s: pod %s (%s): %s', job.pk, job.pod_id, job.gpu, error)
+        self._report(f'{job.gpu}: {error}\nTrying another GPU.')
+        try:
+            self.client().terminate_pod(job.pod_id)
+        except RunPodError as e:
+            logger.error('Remote training %s: could not terminate pod %s (%s); '
+                         'the reaper will retry.', job.pk, job.pod_id, e)
+        Job.objects.filter(pk=job.pk).update(pod_id='', pod_seen_at=None, gpu='', token_hash='')
 
     def _wait(self, trainer, checkpoint, run):
         applied = 0
@@ -415,7 +448,8 @@ class Session:
                 checkpoint.best_model_score = float(score) if score is not None else None
                 return
             if job.run_state == Job.RUN_FAILED:
-                raise RemoteTrainingError(
+                failure = UnusableGpu if job.result.get('no_gpu') else RemoteTrainingError
+                raise failure(
                     f"The training failed on the GPU: {job.result.get('error') or 'no reason given'}")
             # stopped by its user, or its pod gone: it ends at once with its best epoch so far
             asked = stopping.requested(job.task_id)

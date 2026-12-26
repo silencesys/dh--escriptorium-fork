@@ -165,6 +165,11 @@ remote training jobs show which GPU each training got.
 `python manage.py remote_training_check` (in `remote-training-reaper`) shows
 what RunPod has free now.
 
+Some hosts have a GPU that PyTorch cannot use (a broken or too old driver),
+whatever `RUNPOD_MIN_CUDA` asked for. Such a pod reports why and is
+terminated, and the training gets another GPU, three pods at most. The
+reason is in the training's task report.
+
 ### Cleanup: three independent safeguards
 
 - **The worker** terminates the pod when its training ends, however it ends
