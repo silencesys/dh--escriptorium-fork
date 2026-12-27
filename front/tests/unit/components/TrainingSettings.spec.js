@@ -6,11 +6,19 @@ jest.mock("../../../src/api/customTraining", () => ({
         data: {
             available: true,
             device: "cuda",
-            choices: { schedule: [], normalization: [], precision: ["32", "bf16-mixed"] },
+            choices: {
+                schedule: ["constant", "cosine", "reduceonplateau"],
+                optimizer_schedules: { "AdamW+Muon": ["constant", "cosine"] },
+                normalization: [],
+                precision: ["32", "bf16-mixed"],
+            },
             remote: { available: true, precision: "bf16-mixed" },
             limits: { batch_size: 64 },
             defaults: {
-                recognition: { vgsl: { epochs: 50, quit: "early", lag: 10 } },
+                recognition: {
+                    vgsl: { epochs: 50, quit: "early", lag: 10, optimizer: "AdamW" },
+                    ppocrv6: { epochs: 100, quit: "early", lag: 10, optimizer: "AdamW+Muon" },
+                },
                 segmentation: { blla: { epochs: 50, quit: "early", lag: 10 } },
             },
         },
@@ -41,6 +49,24 @@ describe("TrainingSettings validation", () => {
         const fields = { validation: "lines", validation_pages: "10" };
         expect(await custom("recognizer", fields)).toEqual({ validation: "lines" });
         expect(await custom("segmenter", fields)).toEqual({ validation_pages: 10 });
+    });
+});
+
+describe("TrainingSettings schedules", () => {
+    it("are those the architecture's optimizer trains with", async () => {
+        const wrapper = mount(TrainingSettings, { propsData: { modelType: "recognizer" } });
+        await new Promise((resolve) => setTimeout(resolve));
+        await wrapper.setData({ mode: "custom", fields: { schedule: "reduceonplateau" } });
+        expect(wrapper.vm.options.schedule).toBe("reduceonplateau");
+
+        // one PP-OCR can't use is dropped
+        await wrapper.setData({ fields: { architecture: "ppocrv6" } });
+        expect(wrapper.vm.schedules).toEqual(["constant", "cosine"]);
+        expect(wrapper.vm.options).toEqual({ architecture: "ppocrv6" });
+
+        // another optimizer brings the others back
+        await wrapper.setData({ fields: { extra: "optimizer = AdamW" } });
+        expect(wrapper.vm.schedules).toContain("reduceonplateau");
     });
 });
 

@@ -31,6 +31,7 @@ from . import hooks
 from .options import (
     ARCHITECTURES,
     NORMALIZATIONS,
+    OPTIMIZER_SCHEDULES,
     OPTIMIZERS,
     PRECISIONS,
     RECOGNITION,
@@ -114,6 +115,7 @@ class TrainingInfoView(APIView):
             'choices': {
                 'schedule': SCHEDULES,
                 'optimizer': OPTIMIZERS,
+                'optimizer_schedules': OPTIMIZER_SCHEDULES,
                 'normalization': NORMALIZATIONS,
                 'architecture': list(ARCHITECTURES),
                 'validation_spread': SPREADS,
@@ -144,10 +146,17 @@ class CollectionTrainingView(APIView):
         collection = get_object_or_404(VirtualCollection.objects.filter(owner=request.user), pk=pk)
         data = {k: v for k, v in request.data.items() if k not in ('options', 'target', 'gpu')}
 
-        # the options first, so nothing is created for a refused request
+        serializer_class, task_name = JOBS[self.job]
+        serializer = serializer_class(data=data, context={'request': request, 'collection': collection})
+        serializer.is_valid(raise_exception=True)
+        base = serializer.validated_data.get('model')
+
+        # the options before process(), so nothing is created for a refused request
         options = TrainingOptionsSerializer(
             data=request.data.get('options') or {},
-            context={'job': self.job, 'has_base_model': bool(data.get('model')),
+            context={'job': self.job, 'has_base_model': bool(base),
+                     'architecture': base and (base.architecture
+                                               or tasks.detect_model_architecture(base.file.path)),
                      'on_gpu': request.data.get('target') == 'runpod'},
         )
         if not options.is_valid():
@@ -172,9 +181,6 @@ class CollectionTrainingView(APIView):
                 return Response({'target': [f'The GPU is one of: {", ".join(CHOICES)}.']},
                                 status=status.HTTP_400_BAD_REQUEST)
 
-        serializer_class, task_name = JOBS[self.job]
-        serializer = serializer_class(data=data, context={'request': request, 'collection': collection})
-        serializer.is_valid(raise_exception=True)
         serializer.process()
         kwargs = {
             'model_pk': serializer.model.pk,

@@ -23,6 +23,9 @@ SEGMENTATION = 'segmentation'
 
 SCHEDULES = ['constant', 'cosine', 'reduceonplateau', '1cycle', 'exponential', 'step']
 OPTIMIZERS = ['AdamW', 'Adam', 'SGD', 'RMSprop']
+# the only schedules kraken trains some optimizers with: PP-OCR's default one
+# (kraken.train.ppocr, configure_optimizers) fails with any other
+OPTIMIZER_SCHEDULES = {'AdamW+Muon': ['constant', 'cosine']}
 NORMALIZATIONS = ['NFC', 'NFD', 'NFKC', 'NFKD']
 # Lightning's precisions a training on RunPod may choose
 PRECISIONS = ['32', 'bf16-mixed']
@@ -73,7 +76,8 @@ BLOCKED_EXTRA = {
 class TrainingOptionsSerializer(serializers.Serializer):
     """
     Validates the options of one training. The context carries `job`
-    (RECOGNITION or SEGMENTATION), `has_base_model` and `on_gpu` (on RunPod).
+    (RECOGNITION or SEGMENTATION), `has_base_model`, its `architecture` and
+    `on_gpu` (on RunPod).
     """
     # how long
     epochs = serializers.IntegerField(required=False, min_value=1, max_value=1000)
@@ -170,10 +174,23 @@ class TrainingOptionsSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {'architecture': 'A base model brings its own architecture: '
                                  'leave this out when fine-tuning.'})
+        self._validate_schedule(data, job)
         extra = self._validate_extra(data.pop('extra', None) or {})
         if extra:
             data['extra'] = extra
         return data
+
+    def _validate_schedule(self, data, job):
+        if 'schedule' not in data:
+            return
+        architecture = ARCHITECTURES.get(data.get('architecture')) or self.context.get('architecture')
+        optimizer = data.get('optimizer') or kraken_defaults(job, architecture)[0]['optimizer']
+        allowed = OPTIMIZER_SCHEDULES.get(optimizer, SCHEDULES)
+        if data['schedule'] not in allowed:
+            raise serializers.ValidationError(
+                {'schedule': f'This model trains with the {optimizer} optimizer, which only supports: '
+                             f'{", ".join(allowed)}. Pick one of them, or add "optimizer = AdamW" '
+                             'to the other kraken settings.'})
 
     def _validate_extra(self, extra):
         """Other settings of kraken's configs, typed like their defaults."""

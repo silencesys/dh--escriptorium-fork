@@ -100,7 +100,7 @@
                                 Default ({{ scheduleLabel(defaults.schedule) }})
                             </option>
                             <option
-                                v-for="sched in info.choices.schedule"
+                                v-for="sched in schedules"
                                 :key="sched"
                                 :value="sched"
                             >
@@ -787,6 +787,14 @@ export default {
         holdsOutImages() {
             return this.validationMode === "";
         },
+        /**
+         * The schedules the optimizer trains with: PP-OCR's default one has few
+         */
+        schedules() {
+            const { schedule = [], optimizer_schedules: limited = {} } = this.info?.choices || {};
+            const { optimizer = this.defaults.optimizer } = this.parseExtra(this.fields.extra);
+            return limited[optimizer] || schedule;
+        },
         scheduleParams() {
             return SCHEDULE_PARAMS[this.fields.schedule || this.defaults.schedule] || [];
         },
@@ -897,6 +905,9 @@ export default {
         },
         defaults(defaults) {
             this.fields.stopEarly = defaults.quit === "early";
+        },
+        schedules(schedules) {
+            if (!schedules.includes(this.fields.schedule)) this.fields.schedule = "";
         },
         onGpu(onGpu) {
             // the shorter run was only picked for the CPU

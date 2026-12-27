@@ -30,9 +30,9 @@ class _SegTask:
     name = 'core.tasks.segtrain_from_collection'
 
 
-def validate(data, job='recognition', has_base_model=False):
+def validate(data, job='recognition', has_base_model=False, architecture=None):
     serializer = TrainingOptionsSerializer(
-        data=data, context={'job': job, 'has_base_model': has_base_model})
+        data=data, context={'job': job, 'has_base_model': has_base_model, 'architecture': architecture})
     return serializer.is_valid(), serializer
 
 
@@ -116,6 +116,21 @@ class OptionsTestCase(SimpleTestCase):
     def test_min_epochs_above_epochs_is_refused(self):
         ok, _ = validate({'epochs': 5, 'min_epochs': 10})
         self.assertFalse(ok)
+
+    def test_schedules_of_ppocrs_default_optimizer(self):
+        # kraken fails on the others once the training has started
+        plateau = {'schedule': 'reduceonplateau'}
+        for refused, base in (({**plateau, 'architecture': 'ppocrv6'}, None), (plateau, 'PPOCRv6Model')):
+            ok, serializer = validate(refused, has_base_model=bool(base), architecture=base)
+            self.assertFalse(ok)
+            self.assertIn('schedule', serializer.errors)
+        for accepted in ({'schedule': 'cosine'}, {'schedule': 'constant'}, {**plateau, 'optimizer': 'AdamW'},
+                         {**plateau, 'extra': {'optimizer': 'AdamW'}}):
+            ok, serializer = validate({**accepted, 'architecture': 'ppocrv6'})
+            self.assertTrue(ok, serializer.errors)
+        self.assertTrue(validate(plateau)[0])
+        self.assertTrue(validate(plateau, has_base_model=True, architecture='TorchVGSLModel')[0])
+        self.assertTrue(validate(plateau, job='segmentation')[0])
 
     def test_recognition_only_options(self):
         self.assertFalse(validate({'architecture': 'ppocrv6'}, job='segmentation')[0])
@@ -460,6 +475,17 @@ class ApiTestCase(CoreFactoryTestCase):
                                     content_type='application/json')
         self.assertEqual(response.status_code, 400)
         self.assertFalse(TaskGroup.objects.filter(collection=self.collection).exists())
+
+    def test_refused_schedule_of_a_ppocr_base_model(self):
+        model = self.factory.make_model(self.factory.make_document(owner=self.user))
+        data = {'model': model.pk, 'model_name': 'm', 'options': {'schedule': 'reduceonplateau'}}
+        # its architecture is read from its file until it is qualified
+        with mock.patch.object(tasks, 'detect_model_architecture', return_value='PPOCRv6Model'), \
+                mock.patch.object(tasks.train_from_collection, 'delay') as delay:
+            response = self.client.post(self.url, data, content_type='application/json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('schedule', response.json()['options'])
+        delay.assert_not_called()
 
     def test_options_travel_with_the_task(self):
         with mock.patch.object(tasks.train_from_collection, 'delay') as delay:
