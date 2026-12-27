@@ -35,6 +35,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_ROOT_USER_ACTION=ignore \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# kraken trains PP-OCR through torch.compile, which builds C and C++ code on the pod
+RUN apt-get update -q && \
+    apt-get install -y --no-install-recommends g++ && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY --from=server /pins /pins
 # PyTorch for this CUDA from PyTorch's own index, then the rest from PyPI,
 # every version the server's

@@ -122,6 +122,16 @@ jobs:
           assert torch.version.cuda.startswith('${image#*=}'), torch.version.cuda
           print('torch', torch.__version__, 'cuda', torch.version.cuda)
           "
+            # torch.compile, for PP-OCR: its CPU code, and triton's CUDA driver
+            # (built here, but only a GPU can load it)
+            docker run --rm "${image%=*}" python -c "
+          import os, torch
+          from triton.backends.nvidia import driver
+          from triton.runtime.build import compile_so_from_file
+          print(torch.compile(lambda x: x.sin() + 1)(torch.ones(8)))
+          print(compile_so_from_file(os.path.join(driver.dirname, 'driver.c'), 'cuda_utils',
+                                     include_dirs=driver.include_dirs))
+          "
             docker run --rm "${image%=*}" python -c \
               "import sys, bundle; m = bundle.version_mismatch(sys.argv[1]); print(m or 'same as the server'); sys.exit(bool(m))" "$server"
           done
