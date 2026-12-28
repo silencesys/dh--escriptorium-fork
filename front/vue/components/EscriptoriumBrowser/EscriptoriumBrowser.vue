@@ -38,6 +38,14 @@
                     :tags="currentTags"
                     :hide-tags="!!currentDocument"
                 />
+                <SegmentedButtonGroup
+                    v-if="currentDocument"
+                    color="secondary"
+                    name="training-images-display-mode"
+                    class="escr-view-switch"
+                    :options="viewModeOptions(GridIcon, ListIcon)"
+                    :on-change-selection="setViewMode"
+                />
             </div>
         </div>
         <div
@@ -135,6 +143,7 @@
                 :transcription-options="transcriptionOptions"
                 :default-transcription-id="defaultTranscription"
                 :check-selected="isPageSelected"
+                :list="viewMode === 'list'"
                 @toggle-all="toggleBrowserSelectAll"
                 @deselect-all="browserDeselectAll"
                 @change-default="handleDefaultTranscriptionChange"
@@ -154,6 +163,9 @@ import EscrTable from "../Table/Table.vue";
 import EscrLoader from "../Loader/Loader.vue";
 import EscrTags from "../Tags/Tags.vue";
 import FilterSet from "../FilterSet/FilterSet.vue";
+import SegmentedButtonGroup from "../SegmentedButtonGroup/SegmentedButtonGroup.vue";
+import viewMode from "../GridCard/viewMode";
+import { GridIcon, ListIcon } from "../Icons/Lucide/icons";
 import BrowserImageGrid from "./BrowserImageGrid.vue";
 import "./EscriptoriumBrowser.css";
 import "../../pages/Images/Images.css";
@@ -167,7 +179,9 @@ export default {
         // eslint-disable-next-line vue/no-unused-components
         EscrTags,
         FilterSet,
+        SegmentedButtonGroup,
     },
+    mixins: [viewMode("training-images")],
     props: {
         /**
          * A project object (id, name) if one was already preselected on mount
@@ -186,6 +200,8 @@ export default {
     },
     data() {
         return {
+            GridIcon,
+            ListIcon,
             currentProject: null,
             currentDocument: null,
             isFetchingContent: false,

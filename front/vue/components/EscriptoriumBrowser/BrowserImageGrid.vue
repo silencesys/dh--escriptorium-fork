@@ -74,12 +74,16 @@
                 :loading="isFetching"
                 no-data-message="No images to display."
             />
-            <ul v-else>
+            <ul
+                v-else
+                :class="{ 'escr-image-select-list': list }"
+            >
                 <ImageSelectCard
                     v-for="page in pages"
                     :key="page.pk"
                     :page="page"
                     :selected="checkSelected(page.pk)"
+                    :list="list"
                     :available-transcriptions="document.transcriptions"
                     :default-transcription-id="defaultTranscriptionId"
                     @toggle="(p) => $emit('toggle-page', p)"
@@ -211,6 +215,13 @@ export default {
         checkSelected: {
             type: Function,
             required: true,
+        },
+        /**
+         * True to show the images as rows with their full names, not as cards
+         */
+        list: {
+            type: Boolean,
+            default: false,
         },
     },
     computed: {

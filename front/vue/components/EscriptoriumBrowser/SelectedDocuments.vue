@@ -26,7 +26,7 @@
 
         <div class="escr-folder-content">
             <p
-                v-if="expandedFolderId === null"
+                v-if="expandedFolderId === null && loadingFolderId === null"
                 class="escr-folder-empty"
             >
                 Pick a document above to review its selected images.
@@ -186,9 +186,19 @@ export default {
                     if (newDoc && this.expandedFolderId !== newDoc.id) {
                         this.expandedFolderId = newDoc.id;
                     }
+                } else if (
+                    this.expandedFolderId !== null &&
+                    !newGroups.some((g) => g.id === this.expandedFolderId)
+                ) {
+                    // the open document's last image was removed
+                    this.expandedFolderId = null;
+                    this.openFirst();
                 }
             },
         },
+    },
+    created() {
+        this.openFirst();
     },
     methods: {
         ...mapActions("collection", [
@@ -198,9 +208,17 @@ export default {
         ]),
 
         /**
+         * open the first document, so that there are images to review
+         */
+        openFirst() {
+            if (this.groupedDocs.length) this.toggleFolder(this.groupedDocs[0].id);
+        },
+
+        /**
          * set open tab to null if clicking the active tab, otherwise set new active tab
          */
         async toggleFolder(docId) {
+            this.loadingFolderId = null;
             if (this.expandedFolderId === docId) {
                 this.expandedFolderId = null;
                 return;
@@ -213,6 +231,8 @@ export default {
                 this.loadingFolderId = docId;
                 // fetch transcription layers to cache names for dropdown
                 await this.fetchDocumentTranscriptions(docId);
+                // another document was opened meanwhile
+                if (this.loadingFolderId !== docId) return;
                 this.loadingFolderId = null;
             }
             this.expandedFolderId = docId;

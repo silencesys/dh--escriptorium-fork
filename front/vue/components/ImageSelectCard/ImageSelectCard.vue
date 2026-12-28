@@ -1,5 +1,8 @@
 <template>
-    <li class="escr-card-container escr-image-select-card">
+    <li
+        class="escr-card-container escr-image-select-card"
+        :class="{ 'escr-image-select-row': list }"
+    >
         <div
             :class="{
                 'escr-image-card': true,
@@ -28,14 +31,33 @@
                     :aria-label="`Select ${pageLabel}`"
                     readonly
                 >
-                <CheckCircleFilledIcon aria-hidden="true" />
-                <span aria-hidden="true" />
+                <component
+                    :is="selected ? 'CheckSquareFilledIcon' : 'CheckSquareIcon'"
+                    v-if="list"
+                    aria-hidden="true"
+                />
+                <template v-else>
+                    <CheckCircleFilledIcon aria-hidden="true" />
+                    <span aria-hidden="true" />
+                </template>
             </label>
 
             <span class="element-number">{{ page.order + 1 }}</span>
 
+            <!-- a row has room for the full names -->
+            <div
+                v-if="list"
+                class="filename"
+            >
+                {{ pageLabel }}
+                <span
+                    v-if="page.filename && page.filename !== pageLabel"
+                    class="original-filename"
+                >{{ page.filename }}</span>
+            </div>
             <!-- filename with tooltip for overflow -->
             <VDropdown
+                v-else
                 placement="bottom"
                 :triggers="['hover']"
                 theme="escr-tooltip-small"
@@ -79,6 +101,8 @@
 import { mapState } from "vuex";
 import { Dropdown as VDropdown } from "floating-vue";
 import CheckCircleFilledIcon from "../Icons/CheckCircleFilledIcon/CheckCircleFilledIcon.vue";
+import CheckSquareFilledIcon from "../Icons/CheckSquareFilledIcon/CheckSquareFilledIcon.vue";
+import CheckSquareIcon from "../Icons/CheckSquareIcon/CheckSquareIcon.vue";
 import "../ImageCard/ImageCard.css";
 import "./ImageSelectCard.css";
 
@@ -86,6 +110,8 @@ export default {
     name: "ImageSelectCard",
     components: {
         CheckCircleFilledIcon,
+        CheckSquareFilledIcon,
+        CheckSquareIcon,
         VDropdown
     },
     props: {
@@ -93,6 +119,7 @@ export default {
         selected: { type: Boolean, default: false },
         availableTranscriptions: { type: Array, default: () => [] },
         defaultTranscriptionId: { type: [Number, String], default: null },
+        list: { type: Boolean, default: false },
     },
     computed: {
         ...mapState("collection", {
