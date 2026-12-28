@@ -34,6 +34,7 @@ from escr_custom.remote.session import (
     pod_body,
 )
 from escr_custom.training import hooks, stopping
+from escr_custom.training.views import remote_precision
 
 from core import tasks
 from core.models import OcrModel, VirtualCollection
@@ -913,7 +914,10 @@ class ApiTestCase(CoreFactoryTestCase):
         self.assertEqual(apply_async.call_args.kwargs['queue'], 'remote-gpu')
         kwargs = apply_async.call_args.kwargs['kwargs']
         self.assertEqual(kwargs[hooks.REMOTE_KWARG], {'job': job.pk, 'gpu': 'cheapest'})
-        self.assertEqual(kwargs[hooks.OPTIONS_KWARG], {'epochs': 5})
+        # with the defaults the page showed, whatever this worker's environment says
+        options = kwargs[hooks.OPTIONS_KWARG]
+        self.assertEqual((options['epochs'], options['batch_size'], options['precision']),
+                         (5, 8, remote_precision()))
         self.assertNotIn('target', kwargs)
 
     def test_a_users_next_training_waits_its_turn(self):

@@ -25,8 +25,8 @@ TRAINER_SETTINGS = ('min_epochs', 'max_epochs', 'precision', 'freeze_backbone',
                     'accumulate_grad_batches', 'gradient_clip_val')
 # the model's hyperparameters worth showing (kraken keeps its config there)
 HPARAMS = ('lrate', 'lr', 'batch_size', 'optimizer', 'schedule', 'weight_decay', 'momentum',
-           'augment', 'quit', 'lag', 'min_delta', 'warmup', 'freeze_backbone', 'normalization',
-           'normalize_whitespace', 'line_height', 'pad', 'epochs', 'min_epochs')
+           'augment', 'quit', 'lag', 'warmup', 'freeze_backbone', 'normalization',
+           'normalize_whitespace', 'line_height', 'pad')
 
 
 class Recorder(Callback):
@@ -48,6 +48,10 @@ class Recorder(Callback):
             for key in HPARAMS:
                 if key in flat and plain(flat[key]) is not None:
                     found[key] = plain(flat[key])
+            # the trainer's limits: a VGSL recognition config has none of its own
+            for key in ('min_epochs', 'max_epochs'):
+                if getattr(trainer, key, None) is not None:
+                    found[key] = plain(getattr(trainer, key))
             if found:
                 run = TrainingRun.objects.get(pk=self.run_pk)
                 run.settings = {**run.settings, 'hyperparameters': found}

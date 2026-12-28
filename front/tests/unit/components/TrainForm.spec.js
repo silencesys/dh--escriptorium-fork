@@ -61,4 +61,15 @@ describe("TrainForm target", () => {
         expect(vm.target).toBe("server");
         expect(vm.remote).toBeNull();
     });
+
+    it("sends untouched settings to our endpoint too, for the defaults shown", async () => {
+        const vm = await mounted({ available: true, remote: { available: false } });
+        const { trainCollectionWithOptions } = require("../../../src/api/customTraining");
+        trainCollectionWithOptions.mockClear();
+        trainCollectionWithOptions.mockResolvedValue({ data: {} });
+        vm.currentCollection = { id: 3 };
+        vm.$store = { dispatch: jest.fn() };
+        await TrainForm.methods.submitTraining.call(vm);
+        expect(trainCollectionWithOptions).toHaveBeenCalledWith(3, "recognizer", { options: {} });
+    });
 });

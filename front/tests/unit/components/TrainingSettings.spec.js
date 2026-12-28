@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
 import TrainingSettings from "../../../vue/components/TrainingSettings/TrainingSettings.vue";
+import { retrieveBaseModelTraining } from "../../../src/api/customTraining";
 
 jest.mock("../../../src/api/customTraining", () => ({
     retrieveTrainingInfo: jest.fn(() => Promise.resolve({
@@ -9,6 +10,9 @@ jest.mock("../../../src/api/customTraining", () => ({
             choices: {
                 schedule: ["constant", "cosine", "reduceonplateau"],
                 optimizer_schedules: { "AdamW+Muon": ["constant", "cosine"] },
+                optimizer_ignores: {
+                    "AdamW+Muon": { cosine: ["cos_t_max"], constant: ["warmup"] },
+                },
                 normalization: [],
                 precision: ["32", "bf16-mixed"],
             },
@@ -17,11 +21,34 @@ jest.mock("../../../src/api/customTraining", () => ({
             defaults: {
                 recognition: {
                     vgsl: { epochs: 50, quit: "early", lag: 10, optimizer: "AdamW" },
-                    ppocrv6: { epochs: 100, quit: "early", lag: 10, optimizer: "AdamW+Muon" },
+                    ppocrv6: {
+                        epochs: 100, quit: "fixed", lag: 10, optimizer: "AdamW+Muon",
+                        schedule: "cosine", lrate: 5e-4, batch_size: 64,
+                        variants: {
+                            tiny: {
+                                epochs: 100, quit: "fixed", lag: 10, optimizer: "AdamW+Muon",
+                                schedule: "cosine", lrate: 1e-3, batch_size: 64,
+                            },
+                        },
+                    },
                 },
                 segmentation: { blla: { epochs: 50, quit: "early", lag: 10 } },
             },
         },
+    })),
+    retrieveBaseModelTraining: jest.fn((pk) => Promise.resolve({
+        data: pk === 1
+            ? {
+                architectures: ["ppocrv6"],
+                defaults: {
+                    epochs: 100, quit: "fixed", lag: 10, optimizer: "AdamW+Muon",
+                    schedule: "cosine", lrate: 5e-4, batch_size: 64,
+                },
+            }
+            : {
+                architectures: ["blla", "dfine"],
+                defaults: { epochs: 50, quit: "early", lag: 10, cos_t_max: null },
+            },
     })),
 }));
 
@@ -124,5 +151,76 @@ describe("TrainingSettings learning rates", () => {
         expect(wrapper.vm.rateLabel("1e-2")).toBe("0.01 · very fast");
         expect(wrapper.vm.rateLabel("1e-5")).toBe("1e-5 (0.00001) · very careful");
         expect(wrapper.vm.rateLabel(undefined)).toBe("");
+    });
+});
+
+describe("TrainingSettings defaults", () => {
+    const mounted = async (props, data) => {
+        const wrapper = mount(TrainingSettings, {
+            propsData: { modelType: "recognizer", ...props },
+        });
+        await new Promise((resolve) => setTimeout(resolve));
+        await wrapper.setData(data);
+        return wrapper;
+    };
+
+    it("are those of the base model's architecture", async () => {
+        const wrapper = await mounted({ baseModel: 1 }, { mode: "custom" });
+        expect(wrapper.vm.summary)
+            .toBe("PP-OCRv6 model: up to 100 epochs, in batches of 64 lines.");
+        expect(wrapper.find("[aria-describedby=escr-help-batch_size]").attributes("placeholder"))
+            .toBe("64");
+        expect(wrapper.find("[aria-describedby=escr-help-stopEarly]").element.checked).toBe(false);
+        expect(wrapper.vm.options).toEqual({});
+
+        // no early stop nor backbone to freeze in the shorter run either
+        await wrapper.setData({ mode: "faster" });
+        expect(wrapper.vm.options).toEqual({ epochs: 30 });
+
+        await wrapper.setProps({ baseModel: null });
+        expect(wrapper.vm.options).toEqual({ epochs: 30, lag: 5 });
+    });
+
+    it("say so where the parts of a model have their own", async () => {
+        const wrapper = await mounted({ baseModel: 2, modelType: "segmenter" }, { mode: "custom" });
+        expect(wrapper.vm.summary).toContain("BLLA and D-FINE model: up to 50 epochs");
+        expect(wrapper.vm.placeholder("cos_t_max")).toBe("Varies");
+    });
+
+    it("are not made up while the base model is read", async () => {
+        retrieveBaseModelTraining.mockImplementationOnce(() => new Promise(() => {}));
+        const wrapper = await mounted({ baseModel: 1 }, { mode: "custom" });
+        expect(wrapper.vm.summary).toContain("Reading the base model");
+    });
+
+    it("follow the size picked, and only in Custom the architecture", async () => {
+        const wrapper = await mounted({}, {
+            mode: "custom", fields: { architecture: "ppocrv6", variant: "tiny" },
+        });
+        expect(wrapper.vm.defaults.lrate).toBe(1e-3);
+        await wrapper.setData({ mode: "default" });
+        expect(wrapper.vm.options).toEqual({});
+        expect(wrapper.vm.summary).toContain("Up to 50 epochs");
+    });
+
+    it("leave out what the optimizer ignores", async () => {
+        const wrapper = await mounted({}, {
+            mode: "custom", fields: { architecture: "ppocrv6", cos_t_max: "20" },
+        });
+        expect(wrapper.vm.scheduleParams.map((p) => p.key)).toEqual(["cos_min_lr"]);
+        expect(wrapper.vm.options).toEqual({ architecture: "ppocrv6" });
+        await wrapper.setData({ fields: { schedule: "constant", warmup: "10" } });
+        expect(wrapper.vm.options).toEqual({ architecture: "ppocrv6", schedule: "constant" });
+    });
+
+    it("keep the user's choice of stopping early", async () => {
+        const wrapper = await mounted({}, { mode: "custom", fields: { stopEarly: false } });
+        await wrapper.setData({ mode: "default" });
+        await wrapper.setData({ mode: "custom" });
+        expect(wrapper.vm.options).toEqual({ quit: "fixed" });
+    });
+
+    it("don't offer a normalization to segmentation", async () => {
+        expect(await custom("segmenter", { normalization: "NFC" })).toEqual({});
     });
 });

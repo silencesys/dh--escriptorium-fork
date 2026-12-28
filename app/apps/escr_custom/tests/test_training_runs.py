@@ -10,11 +10,12 @@ from escr_custom.remote.bundle import (
     TRAIN_ACCURACY,
     VAL_LOSS,
     epoch_metrics,
+    plateau_rule,
     training_accuracy,
     validation_loss,
 )
 from escr_custom.runs import recorder
-from escr_custom.runs.display import chart, run_display, status_of
+from escr_custom.runs.display import chart, run_display, settings_display, status_of
 from escr_custom.runs.models import TrainingRun
 from escr_custom.training import hooks
 
@@ -130,6 +131,68 @@ class RecorderTestCase(CoreFactoryTestCase):
         self.assertEqual(run.max_epochs, 20)
         self.assertEqual(run.settings['options'], {'lrate': 0.001, 'batch_size': 16})
 
+    def test_the_trainers_epoch_limits_are_recorded(self):
+        # kraken's VGSL config says -1: the trainer has the limits
+        kwargs = {'callbacks': []}
+        pk = recorder.begin(kwargs, 'recognition', 'task-1')
+        config = type('Config', (), {})()
+        config.epochs, config.min_epochs, config.batch_size, config.quit, config.lag = -1, 0, 8, 'early', 10
+        trainer = type('Trainer', (), {'min_epochs': 5, 'max_epochs': 100})()
+        kwargs['callbacks'][-1].on_fit_start(trainer, type('Module', (), {'hparams': {'config': config}})())
+        shown = {str(label): value for label, value in settings_display(TrainingRun.objects.get(pk=pk).settings)}
+        self.assertEqual((shown['Epochs at most'], shown['Epochs at least'], shown['Batch size']), (100, 5, 8))
+        self.assertEqual(shown['Patience (epochs)'], 10)
+
+    def test_patience_only_shows_when_it_stops_early(self):
+        shown = dict(settings_display({'hyperparameters': {'quit': 'fixed', 'lag': 10, 'epochs': -1}}))
+        self.assertEqual([str(value) for value in shown.values()], ['after its last epoch'])
+
+    def plateau_cuts(self, cers, patience):
+        """The epochs (from 1) after which kraken's own schedule lowers the
+        learning rate, in a real fit whose validations give these CERs."""
+        import torch
+        from kraken.configs import VGSLRecognitionTrainingConfig
+        from kraken.train.utils import configure_optimizer_and_lr_scheduler
+        from kraken.train.vgsl import VGSLRecognitionModel
+        from lightning.pytorch import LightningModule, Trainer
+        from torch.utils.data import DataLoader, TensorDataset
+        rates = []
+
+        class Recognizer(LightningModule):
+            val_cer = None
+            lr_scheduler_step = VGSLRecognitionModel.lr_scheduler_step
+
+            def __init__(self):
+                super().__init__()
+                self.save_hyperparameters({'config': VGSLRecognitionTrainingConfig(
+                    schedule='reduceonplateau', rop_patience=patience, rop_factor=0.3)})
+                self.layer = torch.nn.Linear(1, 1)
+
+            def training_step(self, batch, index):
+                return self.layer(batch[0]).sum()
+
+            def validation_step(self, batch, index):
+                self.log('val_metric', 1 - cers[self.current_epoch] / 100)
+
+            def on_train_epoch_end(self):
+                rates.append(self.trainer.optimizers[0].param_groups[0]['lr'])
+
+            def configure_optimizers(self):
+                return configure_optimizer_and_lr_scheduler(self.hparams.config, self.parameters(), 2)
+
+        loader = DataLoader(TensorDataset(torch.ones(2, 1)))
+        Trainer(accelerator='cpu', max_epochs=len(cers), logger=False, enable_checkpointing=False,
+                enable_progress_bar=False, enable_model_summary=False, num_sanity_val_steps=0,
+                callbacks=[plateau_rule()]).fit(Recognizer(), loader, loader)
+        return [n + 1 for n in range(len(rates)) if rates[n] < (rates[n - 1] if n else 0.001)]
+
+    def test_the_learning_rate_drops_when_the_cer_only_creeps(self):
+        # a real training's CERs: kraken's rule never lowered its learning rate
+        cers = [100] * 8 + [83, 71.5, 61.7, 53.5, 46.5, 40.6, 35.6, 31.4, 27.8, 24.7, 22.2, 20, 18.2, 16.6,
+                            15.3, 14.2, 13.2, 12.4, 11.7, 11.2, 10.7, 10.3, 9.9, 9.6, 9.4, 9.2, 9, 8.8, 8.7,
+                            8.6, 8.5, 8.4]
+        self.assertEqual(self.plateau_cuts(cers, 3), [38])
+
     def test_outside_a_task_nothing_is_recorded(self):
         kwargs = {'callbacks': []}
         self.assertIsNone(recorder.begin(kwargs, 'recognition', None))
@@ -148,7 +211,7 @@ class RecorderTestCase(CoreFactoryTestCase):
         made = hooks._wrap_trainer(lambda **kwargs: kwargs)(callbacks=[])
         # a recognition trained here: its validation loss and training accuracy measured, recorded, stoppable
         self.assertEqual([type(c).__name__ for c in made['callbacks']],
-                         ['ValidationLoss', 'TrainingAccuracy', 'Recorder', 'StopWhenAsked'])
+                         ['ValidationLoss', 'TrainingAccuracy', 'Recorder', 'PlateauRule', 'StopWhenAsked'])
         self.assertIsInstance(made['callbacks'][2], recorder.Recorder)
         self.assertEqual(TrainingRun.objects.get().kind, 'recognition')
         hooks._end(task=task, state='SUCCESS')

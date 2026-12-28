@@ -9,6 +9,10 @@ import axios from "axios";
 export const retrieveTrainingInfo = async () =>
     await axios.get("/custom/training/");
 
+// a base model's architectures and the defaults of training from it
+export const retrieveBaseModelTraining = async (modelId) =>
+    await axios.get(`/custom/training/base-model/${modelId}/`);
+
 // train a model on a collection with options (see TrainingSettings.vue)
 export const trainCollectionWithOptions = async (collectionId, modelType, payload) =>
     await axios.post(

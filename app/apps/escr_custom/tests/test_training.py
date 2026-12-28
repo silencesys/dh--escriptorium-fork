@@ -12,6 +12,7 @@ from django.core.cache import cache
 from django.db.models import F
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
+from escr_custom.remote.session import Session
 from escr_custom.training import hooks, stopping
 from escr_custom.training.options import TrainingOptionsSerializer, split
 from escr_custom.training.validation import DEFAULT_RULE, pick
@@ -137,6 +138,25 @@ class OptionsTestCase(SimpleTestCase):
         self.assertFalse(validate({'freeze_backbone': 10}, has_base_model=False)[0])
         self.assertTrue(validate({'freeze_backbone': 10}, has_base_model=True)[0])
         self.assertFalse(validate({'architecture': 'ppocrv6'}, has_base_model=True)[0])
+        self.assertFalse(validate({'normalization': 'NFC'}, job='segmentation')[0])
+
+    def test_settings_kraken_would_ignore_are_refused(self):
+        ppocr = {'has_base_model': True, 'architecture': 'PPOCRv6Model'}
+        for data, context, field in (
+            ({'cos_t_max': 20}, ppocr, 'cos_t_max'),
+            ({'schedule': 'constant', 'warmup': 10}, ppocr, 'warmup'),
+            ({'freeze_backbone': 10}, ppocr, 'freeze_backbone'),
+            ({'extra': {'variant': 'tiny'}}, ppocr, 'extra'),
+            ({'extra': {'variant': 'huge'}}, {}, 'extra'),
+            ({'extra': {'min_delta': 0.1}}, {}, 'extra'),
+        ):
+            with self.subTest(data=data):
+                ok, serializer = validate(data, **context)
+                self.assertFalse(ok)
+                self.assertIn(field, serializer.errors)
+        # another optimizer reads them
+        self.assertTrue(validate({'cos_t_max': 20, 'optimizer': 'AdamW'}, **ppocr)[0])
+        self.assertTrue(validate({'warmup': 10}, **ppocr)[0])
 
 
 class ValidationRuleTestCase(SimpleTestCase):
@@ -333,12 +353,18 @@ class StoppingTestCase(SimpleTestCase):
         self.assertFalse(trainer.should_stop)
 
     def test_every_training_on_this_server_checks(self):
-        hooks._start(task=_Task, kwargs={}, task_id='task-c')
-        trainer = mock.Mock()
-        with mock.patch('escr_custom.runs.recorder.begin'):
-            hooks._wrap_trainer(trainer)(callbacks=[])
-        callbacks = trainer.call_args.kwargs['callbacks']
-        self.assertEqual([type(c).__name__ for c in callbacks], ['StopWhenAsked'])
+        # and recognition has our rule for a plateau
+        for task, expected in ((_Task, ['PlateauRule', 'StopWhenAsked']), (_SegTask, ['StopWhenAsked'])):
+            with self.subTest(task=task.name), mock.patch('escr_custom.runs.recorder.begin'), \
+                    mock.patch('escr_custom.runs.recorder.finish'):
+                hooks._start(task=task, kwargs={}, task_id='task-c')
+                trainer = mock.Mock()
+                try:
+                    hooks._wrap_trainer(trainer)(callbacks=[])
+                finally:
+                    hooks._end(task=task)
+                callbacks = trainer.call_args.kwargs['callbacks']
+                self.assertEqual([type(c).__name__ for c in callbacks], expected)
 
 
 class HooksTestCase(SimpleTestCase):
@@ -492,7 +518,32 @@ class ApiTestCase(CoreFactoryTestCase):
             response = self.client.post(self.url, {'model_name': 'm', 'options': {'epochs': 7}},
                                         content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertEqual(delay.call_args.kwargs[hooks.OPTIONS_KWARG], {'epochs': 7})
+        options = delay.call_args.kwargs[hooks.OPTIONS_KWARG]
+        # with the defaults the form showed for the rest
+        self.assertEqual((options['epochs'], options['batch_size'], options['lrate']), (7, 8, 0.001))
+
+    def test_a_base_models_defaults_are_its_architectures(self):
+        model = self.factory.make_model(self.factory.make_document(owner=self.user))
+        url = reverse('custom-training-base-model', args=[model.pk])
+        with mock.patch.object(tasks, 'detect_model_architecture', return_value='PPOCRv6Model'):
+            data = self.client.get(url).json()
+        self.assertEqual(data['architectures'], ['ppocrv6'])
+        self.assertEqual((data['defaults']['schedule'], data['defaults']['quit'], data['defaults']['batch_size']),
+                         ('cosine', 'fixed', 64))
+        # a model of parts: only the defaults they share
+        model.job = model.MODEL_JOB_SEGMENT
+        model.save()
+        parts = [('TorchVGSLModel', True, False), ('DFINEModel', False, True)]
+        with mock.patch.object(tasks, 'segmentation_parts', return_value=parts):
+            data = self.client.get(url).json()
+        self.assertEqual(data['architectures'], ['blla', 'dfine'])
+        self.assertEqual((data['defaults']['epochs'], data['defaults']['cos_t_max']), (50, None))
+
+    def test_someone_elses_base_model(self):
+        model = self.factory.make_model(self.factory.make_document(owner=self.user))
+        self.client.force_login(self.factory.make_user())
+        response = self.client.get(reverse('custom-training-base-model', args=[model.pk]))
+        self.assertEqual(response.status_code, 404)
 
     def test_validating_on_another_collection(self):
         document = self.factory.make_document(owner=self.user)
@@ -534,3 +585,116 @@ class ApiTestCase(CoreFactoryTestCase):
         self.client.force_login(other)
         response = self.client.post(self.url, {'model_name': 'm'}, content_type='application/json')
         self.assertEqual(response.status_code, 404)
+
+
+class _Fitted(Exception):
+    """Ends upstream's task where kraken's fit would start."""
+
+
+@override_settings(DISABLE_QUOTAS=True)
+class ShownDefaultsReachKrakenTestCase(CoreFactoryTestCase):
+    """What the training page shows, sent through our API and upstream's own
+    tasks, is what kraken is given."""
+
+    def setUp(self):
+        super().setUp()
+        self.user = self.factory.make_user()
+        self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        document = self.factory.make_document(owner=self.user)
+        transcription = self.factory.make_transcription(document=document)
+        for _ in range(3):
+            self.factory.make_content(self.factory.make_part(document=document), amount=5,
+                                      transcription=transcription)
+        self.lines = LineTranscription.objects.filter(transcription=transcription)
+        self.parts = DocumentPart.objects.filter(document=document).prefetch_related('lines')
+        self.collection = VirtualCollection.objects.create(owner=self.user, name='c')
+        self.model = self.factory.make_model(document)
+        self.info = self.client.get(reverse('custom-training-info')).json()['defaults']
+
+    def fitted(self, job, options, architecture):
+        """Kraken's training config and the trainer's arguments, as upstream's
+        task makes them in a worker whose own default batch size is 1."""
+        name, task, method = {
+            'recognition': ('recognizer', _Task, tasks.train_from_collection),
+            'segmentation': ('segmenter', _SegTask, tasks.segtrain_from_collection)}[job]
+        with mock.patch.object(method, 'delay') as delay, \
+                mock.patch.object(tasks, 'detect_model_architecture', return_value=architecture):
+            response = self.client.post(
+                reverse(f'custom-collection-train-{name}', args=[self.collection.pk]),
+                {'model_name': 'm', 'options': options, **({'model': self.model.pk} if architecture else {})},
+                content_type='application/json')
+        self.assertEqual(response.status_code, 200, response.content)
+        made = {}
+
+        def fit(trainer, module, data):
+            made.update(config=module.config, trainer=trainer.kwargs)
+            raise _Fitted
+
+        session = Session(None, job)
+        session.fit = fit
+        hooks._start(task=task, kwargs=delay.call_args.kwargs)
+        hooks._current['remote'] = session
+        try:
+            with override_settings(KRAKEN_TRAINING_BATCH_SIZE_VGSL=1, KRAKEN_TRAINING_BATCH_SIZE_PPOCR=2), \
+                    mock.patch.object(tasks, 'build_binary_dataset'), \
+                    mock.patch.object(tasks, 'detect_model_architecture', return_value=architecture), \
+                    self.assertRaises(_Fitted):
+                if job == 'recognition':
+                    tasks.train_(self.lines, model=self.model, user=self.user, collection_pk=self.collection.pk)
+                else:
+                    tasks.segtrain_(self.parts, 1, False, None, self.model, 'models/m.safetensors',
+                                    room_pk=self.collection.pk)
+        finally:
+            hooks._current['remote'] = None
+            hooks._end(task=task)
+        return made['config'], made['trainer']
+
+    def check(self, job, options, shown, architecture=None, also=()):
+        config, trainer = self.fitted(job, options, architecture)
+        expected = {**shown, **options}
+        names = ['quit', 'lag', 'optimizer', 'lrate', 'schedule', 'warmup', 'epochs', *also]
+        if job == 'recognition':
+            names.append('batch_size')
+        self.assertEqual({n: getattr(config, n) for n in names}, {n: expected[n] for n in names})
+        self.assertEqual((trainer['min_epochs'], trainer['max_epochs']),
+                         (expected['min_epochs'], expected['epochs']))
+        self.assertNotIn('gradient_clip_val', trainer)
+        return config
+
+    def test_vgsl(self):
+        shown = self.info['recognition']['vgsl']
+        self.assertEqual((shown['batch_size'], shown['schedule']), (8, 'reduceonplateau'))
+        self.check('recognition', {}, shown, also=['rop_patience', 'rop_factor'])
+        self.check('recognition', {'schedule': 'constant'}, shown)
+        self.check('recognition', {'schedule': 'cosine'}, shown, also=['cos_t_max', 'cos_min_lr'])
+        # the settings of a training that ran in batches of one unnoticed
+        self.check('recognition', {
+            'schedule': 'reduceonplateau', 'rop_patience': 10, 'lrate': 0.0005, 'lag': 20,
+            'warmup': 500, 'min_epochs': 30, 'epochs': 215, 'augment': True, 'normalization': 'NFC',
+        }, shown, also=['rop_patience', 'rop_factor'])
+
+    def test_one_cycle_knows_how_many_epochs(self):
+        import torch
+        from kraken.train.utils import configure_optimizer_and_lr_scheduler
+        config = self.check('recognition', {'schedule': '1cycle'}, self.info['recognition']['vgsl'])
+        configure_optimizer_and_lr_scheduler(config, torch.nn.Linear(1, 1).parameters(), len_train_set=10)
+
+    def test_ppocr(self):
+        shown = self.info['recognition']['ppocrv6']
+        self.model.file = None  # from scratch
+        for extra, defaults in (({}, shown), ({'extra': {'variant': 'tiny'}}, shown['variants']['tiny'])):
+            self.check('recognition', {'architecture': 'ppocrv6', **extra}, defaults, also=['cos_min_lr'])
+        self.assertEqual(shown['variants']['tiny']['lrate'], 0.001)
+
+    def test_ppocr_base_model(self):
+        with mock.patch.object(tasks, 'detect_model_architecture', return_value='PPOCRv6Model'):
+            shown = self.client.get(reverse('custom-training-base-model', args=[self.model.pk])).json()['defaults']
+        for options in ({}, {'epochs': 30}, {'quit': 'early', 'lag': 3}):
+            self.check('recognition', options, shown, 'PPOCRv6Model', also=['cos_min_lr'])
+
+    def test_segmentation(self):
+        self.check('segmentation', {}, self.info['segmentation']['blla'])
+        self.check('segmentation', {'schedule': 'cosine'}, self.info['segmentation']['blla'],
+                   also=['cos_t_max', 'cos_min_lr'])

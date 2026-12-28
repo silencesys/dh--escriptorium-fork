@@ -116,10 +116,19 @@ says otherwise. Things that help there, all in `variables.env`:
   layers, warmup and learning rate are made for that, and in batches of one
   it learns far worse. Set `KRAKEN_TRAINING_BATCH_SIZE_PPOCR` only to size it
   otherwise (e.g. 32 if 64 doesn't fit the memory cap).
+- learning rate: VGSL recognition lowers it to 0.3 of what it was after 3
+  epochs without a tenth fewer errors ("Reduce on plateau"; kraken's default
+  keeps it constant). An epoch still near 100% CER doesn't count.
+
+The training page shows these defaults, those of a base model's architecture
+included, and sends them with each training: `web`'s environment decides, also
+for trainings on RunPod (batch sizes and `REMOTE_TRAINING_PRECISION` set only in
+`runpod.env` have no effect on them). The task's page lists what was used.
 
 In the training page, "Faster" (the default on CPU servers) trains for
-fewer epochs and stops earlier; fine-tuning a base model trains only its last
-layer at first, which is much cheaper than training from scratch.
+fewer epochs and stops earlier; fine-tuning a VGSL base model trains only its
+last layer at first, which is much cheaper than training from scratch. PP-OCR
+only gets the fewer epochs: its schedule is made for a fixed number of them.
 
 ## Training on RunPod
 

@@ -2,15 +2,14 @@
 Training a model on a collection with options: upstream's collection
 training endpoints (api/views.py, VirtualCollectionViewSet.train_recognizer
 and train_segmenter), plus the options, which travel with upstream's own
-task to the worker (see hooks.py).
+task to the worker (see hooks.py), together with the defaults the form showed
+for what was left out.
 
 `target: "runpod"` sends the training to a rented GPU instead: the same task,
 queued for our remote-training worker, whose fit runs on a pod of its own
 (escr_custom/remote). `gpu` chooses which: "cheapest" (the default), "mid" or
 "fastest".
 """
-import inspect
-
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from escr_custom.remote import turns
@@ -24,22 +23,28 @@ from rest_framework.views import APIView
 
 from api.serializers import CollectionRecognizeSerializer, CollectionSegmentSerializer
 from core import tasks
-from core.models import VirtualCollection
+from core.models import OcrModel, VirtualCollection
 from core.permissions import user_can_train
 
 from . import hooks
 from .options import (
     ARCHITECTURES,
     NORMALIZATIONS,
+    OPTIMIZER_IGNORES,
     OPTIMIZER_SCHEDULES,
     OPTIMIZERS,
     PRECISIONS,
     RECOGNITION,
     SCHEDULES,
     SEGMENTATION,
+    VARIANTS,
     TrainingOptionsSerializer,
-    kraken_defaults,
+    base_architectures,
+    effective_defaults,
     max_batch_size,
+    shared_defaults,
+    short_name,
+    with_defaults,
 )
 from .validation import SPREADS, check_collection
 
@@ -55,6 +60,11 @@ def remote_offered():
                 and hooks.available())
 
 
+def remote_precision():
+    """What a training on RunPod trains at, unless it chooses."""
+    return settings.REMOTE_TRAINING_PRECISION or settings.KRAKEN_TRAINING_PRECISION
+
+
 def remote_info(user):
     if not remote_offered():
         return {'available': False}
@@ -64,43 +74,10 @@ def remote_info(user):
         'max_price': settings.RUNPOD_MAX_GPU_PRICE,
         'min_memory': settings.RUNPOD_MIN_GPU_MEMORY,
         'max_hours': settings.REMOTE_TRAINING_MAX_HOURS,
-        # what a training on RunPod trains at, unless it chooses
-        'precision': settings.REMOTE_TRAINING_PRECISION or settings.KRAKEN_TRAINING_PRECISION,
+        'precision': remote_precision(),
         'per_user': settings.REMOTE_TRAINING_PER_USER,
         'active': RemoteTrainingJob.objects.filter(user=user)
                                            .exclude(status__in=RemoteTrainingJob.FINAL).count(),
-    }
-
-
-def _trainer_defaults():
-    trainer = getattr(tasks.KrakenTrainer, '__wrapped__', tasks.KrakenTrainer)
-    params = inspect.signature(trainer.__init__).parameters
-    return {name: params[name].default for name in ('min_epochs', 'max_epochs') if name in params}
-
-
-def _effective_defaults(job, architecture=None):
-    """What a training without options uses: kraken's defaults, with what
-    upstream's tasks set themselves."""
-    train, data = kraken_defaults(job, architecture)
-    if job == RECOGNITION:
-        # upstream gives the trainer no epoch limits: the trainer's own apply
-        trainer = _trainer_defaults()
-        epochs = trainer.get('max_epochs')
-        min_epochs = trainer.get('min_epochs')
-    else:
-        # upstream passes the config's limits to the trainer, and stops early
-        epochs, min_epochs = train['epochs'], train['min_epochs']
-        train = {**train, 'quit': 'early'}
-    if job == RECOGNITION:
-        # the batch size upstream's task uses: the server's, or the config's
-        train = {**train, 'batch_size': tasks.recognition_batch_size(architecture)
-                 or train.get('batch_size')}
-    return {
-        **{k: v for k, v in train.items() if k != 'spec'},
-        'epochs': epochs,
-        'min_epochs': min_epochs,
-        'augment': data.get('augment'),
-        'normalization': data.get('normalization'),
     }
 
 
@@ -116,6 +93,7 @@ class TrainingInfoView(APIView):
                 'schedule': SCHEDULES,
                 'optimizer': OPTIMIZERS,
                 'optimizer_schedules': OPTIMIZER_SCHEDULES,
+                'optimizer_ignores': OPTIMIZER_IGNORES,
                 'normalization': NORMALIZATIONS,
                 'architecture': list(ARCHITECTURES),
                 'validation_spread': SPREADS,
@@ -125,11 +103,31 @@ class TrainingInfoView(APIView):
             'remote': remote_info(request.user),
             'defaults': {
                 RECOGNITION: {
-                    name: _effective_defaults(RECOGNITION, arch)
-                    for name, arch in ARCHITECTURES.items()
+                    'vgsl': effective_defaults(RECOGNITION, ARCHITECTURES['vgsl']),
+                    'ppocrv6': {
+                        **effective_defaults(RECOGNITION, ARCHITECTURES['ppocrv6']),
+                        'variants': {
+                            variant: effective_defaults(RECOGNITION, ARCHITECTURES['ppocrv6'], variant=variant)
+                            for variant in VARIANTS
+                        },
+                    },
                 },
-                SEGMENTATION: {'blla': _effective_defaults(SEGMENTATION)},
+                SEGMENTATION: {'blla': effective_defaults(SEGMENTATION)},
             },
+        })
+
+
+class BaseModelTrainingView(APIView):
+    """The defaults of a training that starts from a model: its architecture's."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk=None):
+        model = get_object_or_404(OcrModel.objects.for_user_read(request.user).with_file(), pk=pk)
+        job = RECOGNITION if model.job == OcrModel.MODEL_JOB_RECOGNIZE else SEGMENTATION
+        architectures = base_architectures(job, model.file.path)
+        return Response({
+            'architectures': [short_name(job, architecture) for architecture in architectures],
+            'defaults': shared_defaults(job, architectures),
         })
 
 
@@ -150,13 +148,13 @@ class CollectionTrainingView(APIView):
         serializer = serializer_class(data=data, context={'request': request, 'collection': collection})
         serializer.is_valid(raise_exception=True)
         base = serializer.validated_data.get('model')
+        architectures = base_architectures(self.job, base.file.path) if base else [None]
 
         # the options before process(), so nothing is created for a refused request
         options = TrainingOptionsSerializer(
             data=request.data.get('options') or {},
             context={'job': self.job, 'has_base_model': bool(base),
-                     'architecture': base and (base.architecture
-                                               or tasks.detect_model_architecture(base.file.path)),
+                     'architecture': architectures[0],
                      'on_gpu': request.data.get('target') == 'runpod'},
         )
         if not options.is_valid():
@@ -181,13 +179,19 @@ class CollectionTrainingView(APIView):
                 return Response({'target': [f'The GPU is one of: {", ".join(CHOICES)}.']},
                                 status=status.HTTP_400_BAD_REQUEST)
 
+        if not base:
+            architectures = [ARCHITECTURES.get(options.validated_data.get('architecture'))]
+        training_options = with_defaults(self.job, architectures, options.validated_data)
+        if target == 'runpod':
+            training_options.setdefault('precision', remote_precision())
+
         serializer.process()
         kwargs = {
             'model_pk': serializer.model.pk,
             'collection_pk': collection.pk,
             'task_group_pk': serializer.task_group.pk,
             'user_pk': request.user.pk,
-            hooks.OPTIONS_KWARG: options.validated_data,
+            hooks.OPTIONS_KWARG: training_options,
         }
         if target == 'runpod':
             # it waits its user's turn (remote/turns.py), sent now if it is theirs

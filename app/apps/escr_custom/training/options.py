@@ -2,10 +2,11 @@
 Training settings a user may choose, on top of what upstream's training
 tasks use (kraken's defaults, plus what the tasks set themselves).
 
-Only what the user actually sets is passed on: anything left out keeps the
-default of the architecture being trained (PP-OCR, for one, has defaults of
-its own, such as a 1000 step warmup), so an empty set of options trains
-exactly like upstream does.
+What the user leaves out keeps the default of the architecture being trained
+(PP-OCR, for one, has defaults of its own, such as a 1000 step warmup). The
+form shows those defaults (`effective_defaults`), and they are sent with the
+training (`with_defaults`): the worker trains with what the form showed, even
+where its environment differs from web's, and the run records it.
 
 Settings that size the job for the server (device, precision, threads, data
 loading) stay with the administrator and are refused here. The batch size of
@@ -13,6 +14,8 @@ a recognition training may be chosen, up to the server's
 KRAKEN_TRAINING_BATCH_SIZE_MAX, and so may the precision of a training on
 RunPod, whose pod is then a GPU that has it (remote/runpod.py).
 """
+import inspect
+
 from django.conf import settings
 from rest_framework import serializers
 
@@ -26,6 +29,16 @@ OPTIMIZERS = ['AdamW', 'Adam', 'SGD', 'RMSprop']
 # the only schedules kraken trains some optimizers with: PP-OCR's default one
 # (kraken.train.ppocr, configure_optimizers) fails with any other
 OPTIMIZER_SCHEDULES = {'AdamW+Muon': ['constant', 'cosine']}
+# and the settings it doesn't read, by schedule: its cosine always ends with
+# the training, and only its cosine warms up
+OPTIMIZER_IGNORES = {'AdamW+Muon': {'cosine': ['cos_t_max'], 'constant': ['warmup']}}
+# the settings each schedule reads
+SCHEDULE_SETTINGS = {
+    'reduceonplateau': ['rop_patience', 'rop_factor'],
+    'step': ['step_size', 'gamma'],
+    'exponential': ['gamma'],
+    'cosine': ['cos_t_max', 'cos_min_lr'],
+}
 NORMALIZATIONS = ['NFC', 'NFD', 'NFKC', 'NFKD']
 # Lightning's precisions a training on RunPod may choose
 PRECISIONS = ['32', 'bf16-mixed']
@@ -35,10 +48,16 @@ ARCHITECTURES = {
     'vgsl': 'TorchVGSLModel',
     'ppocrv6': 'PPOCRv6Model',
 }
+# our defaults for VGSL recognition, where they aren't kraken's. The learning
+# rate drops sooner than with kraken's patience of 5, and by less (its factor is
+# 0.1), as it can drop again; see plateau_rule in remote/bundle.py
+VGSL_DEFAULTS = {'schedule': 'reduceonplateau', 'rop_patience': 3, 'rop_factor': 0.3}
+# PP-OCR's sizes, some with defaults of their own
+VARIANTS = ['tiny', 'small', 'medium']
 
 # options for kraken's training config
 CONFIG_FIELDS = [
-    'epochs', 'min_epochs', 'quit', 'lag', 'min_delta',
+    'epochs', 'min_epochs', 'quit', 'lag',
     'optimizer', 'lrate', 'momentum', 'weight_decay', 'gradient_clip_val',
     'accumulate_grad_batches',
     'schedule', 'warmup', 'step_size', 'gamma', 'rop_factor', 'rop_patience',
@@ -71,6 +90,10 @@ BLOCKED_EXTRA = {
     'training_data', 'evaluation_data', 'test_data', 'format_type',
     'binary_dataset_split', 'partition', 'codec', 'bidi_reordering',
 }
+# those kraken takes from a base model's file, whatever its config says
+FROM_SCRATCH_EXTRA = {'spec', 'variant', 'height', 'model_variant', 'num_top_queries'}
+# those kraken's config has but its training never reads
+UNUSED_EXTRA = {'min_delta'}
 
 
 class TrainingOptionsSerializer(serializers.Serializer):
@@ -84,7 +107,6 @@ class TrainingOptionsSerializer(serializers.Serializer):
     min_epochs = serializers.IntegerField(required=False, min_value=0, max_value=1000)
     quit = serializers.ChoiceField(required=False, choices=['early', 'fixed'])
     lag = serializers.IntegerField(required=False, min_value=1, max_value=200)
-    min_delta = serializers.FloatField(required=False, min_value=0, max_value=1)
     # optimizer
     optimizer = serializers.ChoiceField(required=False, choices=OPTIMIZERS)
     lrate = serializers.FloatField(required=False, min_value=1e-8, max_value=1)
@@ -148,7 +170,7 @@ class TrainingOptionsSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {'min_epochs': 'Must not be more than the maximum number of epochs.'})
         if job != RECOGNITION:
-            for field in ('batch_size', 'freeze_backbone', 'architecture'):
+            for field in ('batch_size', 'freeze_backbone', 'architecture', 'normalization'):
                 if field in data:
                     raise serializers.ValidationError(
                         {field: 'Only for recognition training.'})
@@ -170,6 +192,9 @@ class TrainingOptionsSerializer(serializers.Serializer):
         if data.get('freeze_backbone') and not has_base_model:
             raise serializers.ValidationError(
                 {'freeze_backbone': 'Only when fine-tuning a base model.'})
+        if data.get('freeze_backbone') and short_name(job, self.context.get('architecture')) != 'vgsl':
+            raise serializers.ValidationError(
+                {'freeze_backbone': 'Only for VGSL models: this base model has no backbone to freeze.'})
         if 'architecture' in data and has_base_model:
             raise serializers.ValidationError(
                 {'architecture': 'A base model brings its own architecture: '
@@ -181,12 +206,16 @@ class TrainingOptionsSerializer(serializers.Serializer):
         return data
 
     def _validate_schedule(self, data, job):
-        if 'schedule' not in data:
-            return
         architecture = ARCHITECTURES.get(data.get('architecture')) or self.context.get('architecture')
-        optimizer = data.get('optimizer') or kraken_defaults(job, architecture)[0]['optimizer']
+        defaults = kraken_defaults(job, architecture)[0]
+        optimizer = data.get('optimizer') or defaults['optimizer']
+        schedule = data.get('schedule') or defaults['schedule']
+        for field in OPTIMIZER_IGNORES.get(optimizer, {}).get(schedule, ()):
+            if field in data:
+                raise serializers.ValidationError(
+                    {field: f'The {optimizer} optimizer of this model ignores it with the {schedule} schedule.'})
         allowed = OPTIMIZER_SCHEDULES.get(optimizer, SCHEDULES)
-        if data['schedule'] not in allowed:
+        if schedule not in allowed:
             raise serializers.ValidationError(
                 {'schedule': f'This model trains with the {optimizer} optimizer, which only supports: '
                              f'{", ".join(allowed)}. Pick one of them, or add "optimizer = AdamW" '
@@ -199,6 +228,10 @@ class TrainingOptionsSerializer(serializers.Serializer):
         for key, value in extra.items():
             if key in BLOCKED_EXTRA:
                 errors[key] = 'Set by the server, not per training.'
+            elif key in UNUSED_EXTRA:
+                errors[key] = 'kraken does not use it.'
+            elif key in FROM_SCRATCH_EXTRA and self.context.get('has_base_model'):
+                errors[key] = 'Only for a model trained from scratch.'
             elif key not in defaults:
                 errors[key] = 'Not a training setting of this model type.'
             else:
@@ -206,8 +239,8 @@ class TrainingOptionsSerializer(serializers.Serializer):
                     cleaned[key] = coerce(value, defaults[key])
                 except (TypeError, ValueError):
                     errors[key] = f'Expected a value like {defaults[key]!r}.'
-        if 'spec' in cleaned and self.context.get('has_base_model'):
-            errors['spec'] = 'Only for a model trained from scratch.'
+        if cleaned.get('variant', VARIANTS[0]) not in VARIANTS:
+            errors['variant'] = f'One of: {", ".join(VARIANTS)}.'
         if errors:
             raise serializers.ValidationError({'extra': errors})
         return cleaned
@@ -256,11 +289,12 @@ def all_defaults(job):
     return merged
 
 
-def kraken_defaults(job, architecture=None):
+def kraken_defaults(job, architecture=None, **chosen):
     """
     The default settings of kraken's training config and data config for a
     job, as upstream's tasks pick them for an architecture (None: training
-    from scratch). Only plain values, for display and validation.
+    from scratch) and the settings `chosen` that other defaults depend on.
+    Only plain values, for display and validation.
     """
     from core import tasks
     pick = (tasks.recognition_training_classes if job == RECOGNITION
@@ -271,7 +305,84 @@ def kraken_defaults(job, architecture=None):
         return {k: v for k, v in vars(obj).items()
                 if not k.startswith('_') and (v is None or isinstance(v, (bool, int, float, str)))}
 
-    return plain(train_config_class()), plain(data_config_class())
+    return plain(train_config_class(**chosen)), plain(data_config_class())
+
+
+def base_architectures(job, path):
+    """The architectures a training of the model file `path` fits, read from the
+    file as upstream's tasks do: several for a segmentation model of parts."""
+    from core import tasks
+    if job == RECOGNITION:
+        return [tasks.detect_model_architecture(path)]
+    parts = tasks.segmentation_parts(path)
+    if len(parts) < 2:
+        return [parts[0][0] if parts else None]
+    return [part[0] for part, targets in zip(parts, tasks.split_segmentation_targets(parts)) if any(targets)]
+
+
+def short_name(job, architecture):
+    """An architecture as the form names it; upstream trains those it doesn't
+    know as VGSL models."""
+    if job == RECOGNITION:
+        return next((name for name, value in ARCHITECTURES.items() if value == architecture), 'vgsl')
+    return 'dfine' if architecture == 'DFINEModel' else 'blla'
+
+
+def effective_defaults(job, architecture=None, **chosen):
+    """What a training uses for the settings its user leaves out: kraken's
+    defaults, with what upstream's tasks set themselves, and ours."""
+    from core import tasks
+    train, data = kraken_defaults(job, architecture, **chosen)
+    if job == RECOGNITION:
+        # upstream gives the trainer no epoch limits: the trainer's own apply
+        trainer = getattr(tasks.KrakenTrainer, '__wrapped__', tasks.KrakenTrainer)
+        params = inspect.signature(trainer.__init__).parameters
+        limits = {name: params[name].default for name in ('min_epochs', 'max_epochs')}
+        # the batch size upstream's task uses: the server's, or the config's
+        train['batch_size'] = tasks.recognition_batch_size(architecture) or train['batch_size']
+        if short_name(job, architecture) == 'vgsl':
+            train.update(VGSL_DEFAULTS)
+    else:
+        # upstream passes the config's limits to the trainer, and stops early
+        limits = {'min_epochs': train['min_epochs'], 'max_epochs': train['epochs']}
+        train['quit'] = 'early'
+    limits = tasks.training_epochs(**limits)
+    return {
+        **{k: v for k, v in train.items() if k not in ('spec', *UNUSED_EXTRA)},
+        'epochs': limits['max_epochs'],
+        'min_epochs': limits['min_epochs'],
+        # kraken's modules never read it from the config (hooks.py, _from_config)
+        'gradient_clip_val': None,
+        'augment': data.get('augment'),
+        'normalization': data.get('normalization'),
+    }
+
+
+def shared_defaults(job, architectures, **chosen):
+    """The defaults of a training that fits these architectures; None where
+    they differ."""
+    first, *others = [effective_defaults(job, architecture, **chosen) for architecture in architectures]
+    return {k: v if all(other.get(k) == v for other in others) else None for k, v in first.items()}
+
+
+def with_defaults(job, architectures, options):
+    """Validated options, with the defaults the form shows for what they leave
+    out. Settings the training wouldn't read are not added."""
+    variant = (options.get('extra') or {}).get('variant')
+    defaults = shared_defaults(job, architectures, **({'variant': variant} if variant else {}))
+    merged = {**defaults, **options}
+    names = ['epochs', 'min_epochs', 'quit', 'optimizer', 'lrate', 'schedule', 'warmup',
+             *SCHEDULE_SETTINGS.get(merged['schedule'], ())]
+    if merged['quit'] == 'early':
+        names.append('lag')
+    if job == RECOGNITION:
+        names.append('batch_size')
+    ignored = OPTIMIZER_IGNORES.get(merged['optimizer'], {}).get(merged['schedule'], ())
+    filled = {name: defaults[name] for name in names
+              if name not in options and name not in ignored and defaults[name] is not None}
+    if 'min_epochs' in filled:
+        filled['min_epochs'] = min(filled['min_epochs'], merged['epochs'])
+    return {**filled, **options}
 
 
 def split(options):

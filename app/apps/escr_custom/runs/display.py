@@ -329,11 +329,13 @@ LABELS = {
     'lrate': _('Learning rate'), 'lr': _('Learning rate'), 'optimizer': _('Optimizer'),
     'schedule': _('LR schedule'), 'weight_decay': _('Weight decay'), 'momentum': _('Momentum'),
     'augment': _('Augmentation'), 'quit': _('Stops'), 'lag': _('Patience (epochs)'),
-    'min_delta': _('Min. improvement'), 'warmup': _('Warmup steps'),
+    'warmup': _('Warmup steps'),
     'normalization': _('Unicode normalization'), 'normalize_whitespace': _('Normalize whitespace'),
     'line_height': _('Line height'), 'pad': _('Padding'), 'validation': _('Validated on'),
     'gradient_clip_val': _('Gradient clipping'), 'accumulate_grad_batches': _('Batches per update'),
     'rop_patience': _('LR reduced after (epochs)'), 'rop_factor': _('LR reduced by'),
+    'step_size': _('LR step every (epochs)'), 'gamma': _('LR decay factor'),
+    'cos_t_max': _('Lowest LR at (epoch)'), 'cos_min_lr': _('Lowest LR'), 'variant': _('Model size'),
 }
 
 
@@ -346,8 +348,14 @@ def settings_display(settings):
         merged.update({k: v for k, v in source.items() if v not in (None, '')})
     if 'lrate' in merged:
         merged.pop('lr', None)
-    if 'max_epochs' in merged:
+    if 'max_epochs' in merged or merged.get('epochs') == -1:  # -1: no limit of the config's own
         merged.pop('epochs', None)
+    # older runs recorded it, kraken never used it
+    merged.pop('min_delta', None)
+    if merged.get('quit') == 'fixed':
+        merged.pop('lag', None)
+    if 'quit' in merged:
+        merged['quit'] = _('after its last epoch') if merged['quit'] == 'fixed' else _('when it stops improving')
     if 'validation' in merged:
         # said in words by "Validated on" (a collection by its name, not its number)
         for key in ('validation_collection', 'validation_pages', 'validation_spread'):

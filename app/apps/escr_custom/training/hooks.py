@@ -16,8 +16,9 @@ up in core.tasks at run time are wrapped:
   OWN_BATCH_SIZE), with or without options;
 - KrakenTrainer: gets the epoch limits, the backbone freezing and, if chosen,
   the gradient clipping and accumulation, and (for every training, with
-  options or not) our recorder of each epoch's figures (escr_custom/runs) and
-  the check for a stop asked from its task page (stopping.py);
+  options or not) our recorder of each epoch's figures (escr_custom/runs), the
+  check for a stop asked from its task page (stopping.py) and, for recognition,
+  our rule for what a plateau is (remote/bundle.py, plateau_rule);
 - train_ / segtrain_ and the dataset builders they call with upstream's
   training and validation slices (make_recognition_segmentation,
   make_segmentation_training_data): every training, with options or not,
@@ -213,6 +214,10 @@ def _wrap_trainer(original):
                 raise RuntimeError('Upstream passes the trainer positional arguments: update '
                                    'escr_custom/remote before training remotely.')
             return remote.trainer(**kwargs)
+        if _current['kind'] == RECOGNITION:
+            # on RunPod the pod adds it (remote/runner.py)
+            from escr_custom.remote.bundle import plateau_rule
+            kwargs['callbacks'] = [*(kwargs.get('callbacks') or []), plateau_rule()]
         if _current['task_id']:
             # on RunPod the pod is told instead (remote/views.py)
             kwargs['callbacks'] = [*(kwargs.get('callbacks') or []), stopping.callback(_current['task_id'])]

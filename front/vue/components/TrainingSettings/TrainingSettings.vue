@@ -71,7 +71,7 @@
                             aria-describedby="escr-help-variant"
                             :disabled="disabled"
                         >
-                            <option value="">Default ({{ defaults.variant || "small" }})</option>
+                            <option value="">Default (small)</option>
                             <option value="tiny">Tiny</option>
                             <option value="small">Small</option>
                             <option value="medium">Medium</option>
@@ -97,7 +97,7 @@
                             :disabled="disabled"
                         >
                             <option value="">
-                                Default ({{ scheduleLabel(defaults.schedule) }})
+                                {{ defaultLabel(scheduleLabel(defaults.schedule)) }}
                             </option>
                             <option
                                 v-for="sched in schedules"
@@ -121,7 +121,7 @@
                             aria-describedby="escr-help-lrate"
                             :disabled="disabled"
                         >
-                            <option value="">Default ({{ rateLabel(defaults.lrate) }})</option>
+                            <option value="">{{ defaultLabel(rateLabel(defaults.lrate)) }}</option>
                             <option
                                 v-for="rate in learningRates"
                                 :key="rate"
@@ -138,7 +138,10 @@
                             {{ help.lrate }}
                         </small>
                     </label>
-                    <label class="escr-setting">
+                    <label
+                        v-if="!ignored.includes('warmup')"
+                        class="escr-setting"
+                    >
                         <span>Warmup (steps)</span>
                         <input
                             v-model="fields.warmup"
@@ -277,11 +280,12 @@
                         <span id="escr-stop-early">Stop early</span>
                         <label class="escr-setting--check">
                             <input
-                                v-model="fields.stopEarly"
                                 type="checkbox"
+                                :checked="stopEarly"
                                 aria-labelledby="escr-stop-early escr-stop-early-when"
                                 aria-describedby="escr-help-stopEarly"
                                 :disabled="disabled"
+                                @change="fields.stopEarly = $event.target.checked"
                             >
                             <span id="escr-stop-early-when">When it stops improving</span>
                         </label>
@@ -300,7 +304,7 @@
                             min="1"
                             aria-describedby="escr-help-lag"
                             :placeholder="placeholder('lag')"
-                            :disabled="disabled || !fields.stopEarly"
+                            :disabled="disabled || !stopEarly"
                         >
                         <small
                             id="escr-help-lag"
@@ -315,7 +319,10 @@
             <fieldset class="escr-settings-group">
                 <legend>Data</legend>
                 <div class="escr-settings-grid">
-                    <label class="escr-setting escr-setting--wide">
+                    <label
+                        v-if="isRecognition"
+                        class="escr-setting escr-setting--wide"
+                    >
                         <span>Unicode normalization</span>
                         <select
                             v-model="fields.normalization"
@@ -490,7 +497,7 @@
                         </small>
                     </label>
                     <label
-                        v-if="isRecognition && hasBaseModel"
+                        v-if="canFreeze"
                         class="escr-setting escr-setting--wide"
                     >
                         <span>Train only the last layer first (steps)</span>
@@ -529,7 +536,7 @@
 </template>
 
 <script>
-import { retrieveTrainingInfo } from "../../../src/api/customTraining";
+import { retrieveBaseModelTraining, retrieveTrainingInfo } from "../../../src/api/customTraining";
 import "./TrainingSettings.css";
 
 const SCHEDULE_LABELS = {
@@ -546,12 +553,14 @@ const SCHEDULE_PARAMS = {
         {
             key: "rop_patience",
             label: "Reduce after (epochs)",
-            help: "Lowers the learning rate after this many epochs without improvement.",
+            help: "Lowers the learning rate after this many epochs without a clear improvement "
+                + "(for recognition: a tenth fewer errors).",
         },
         {
             key: "rop_factor",
             label: "Reduce by factor",
-            help: "The rate is multiplied by this each time: 0.1 makes it ten times smaller.",
+            help: "The rate is multiplied by this each time: "
+                + "0.3 makes it about three times smaller.",
         },
     ],
     step: [
@@ -569,13 +578,15 @@ const SCHEDULE_PARAMS = {
     exponential: [{
         key: "gamma",
         label: "Decay factor",
-        help: "The rate is multiplied by this after every epoch: 0.95 lowers it slowly.",
+        help: "The rate is multiplied by this after every epoch: 0.1 makes it ten times "
+            + "smaller each time, 0.95 lowers it slowly.",
     }],
     cosine: [
         {
             key: "cos_t_max",
             label: "Reach the end at (epoch)",
-            help: "The epoch by which the rate has gently fallen to its lowest.",
+            help: "The epoch by which the rate has gently fallen to its lowest; if training "
+                + "goes on, it rises again.",
         },
         {
             key: "cos_min_lr",
@@ -583,6 +594,9 @@ const SCHEDULE_PARAMS = {
             help: "The lowest the rate falls to.",
         },
     ],
+};
+const ARCHITECTURE_LABELS = {
+    vgsl: "VGSL", ppocrv6: "PP-OCRv6", blla: "BLLA", dfine: "D-FINE",
 };
 // what each setting does, in a sentence, for people who don't train models every day
 const HELP = {
@@ -651,11 +665,11 @@ export default {
             required: true,
         },
         /**
-         * Whether a base model is picked (fine-tuning)
+         * The base model picked (fine-tuning), whose architecture sets the defaults
          */
-        hasBaseModel: {
-            type: Boolean,
-            default: false,
+        baseModel: {
+            type: [Number, String],
+            default: null,
         },
         disabled: {
             type: Boolean,
@@ -686,13 +700,17 @@ export default {
     data() {
         return {
             info: null,
+            // the base model's {architectures, defaults}; null until read
+            base: null,
+            baseFailed: false,
             mode: "default",
             // "faster" was picked for the user because the server has no GPU
             autoFaster: false,
             fields: {
                 epochs: "",
                 min_epochs: "",
-                stopEarly: true,
+                // null: as the trained architecture does by default
+                stopEarly: null,
                 lag: "",
                 lrate: "",
                 lratePreset: "",
@@ -723,6 +741,15 @@ export default {
     computed: {
         isRecognition() {
             return this.modelType !== "segmenter";
+        },
+        hasBaseModel() {
+            return !!this.baseModel;
+        },
+        /**
+         * Only VGSL recognition models can train their last layer alone
+         */
+        canFreeze() {
+            return this.isRecognition && !!this.base && this.base.architectures[0] === "vgsl";
         },
         job() {
             return this.isRecognition ? "recognition" : "segmentation";
@@ -765,15 +792,34 @@ export default {
             ];
         },
         /**
-         * What a training without options uses, for the architecture trained
+         * What a training without options uses, for the architecture trained;
+         * empty while a base model's isn't known
          */
         defaults() {
             if (!this.info) return {};
-            const byArch = this.info.defaults[this.job] || {};
-            const arch = this.isRecognition
-                ? (!this.hasBaseModel && this.fields.architecture) || "vgsl"
-                : "blla";
-            return byArch[arch] || Object.values(byArch)[0] || {};
+            if (this.hasBaseModel) return this.base ? this.base.defaults : {};
+            if (!this.isRecognition) return this.info.defaults.segmentation.blla;
+            // an architecture is only picked in Custom
+            const arch = (this.mode === "custom" && this.fields.architecture) || "vgsl";
+            const { variants, ...defaults } = this.info.defaults.recognition[arch];
+            const variant = this.fields.variant || this.parseExtra(this.fields.extra).variant;
+            return (variants && variants[variant]) || defaults;
+        },
+        stopEarly() {
+            return this.fields.stopEarly ?? this.defaults.quit === "early";
+        },
+        optimizer() {
+            return this.parseExtra(this.fields.extra).optimizer || this.defaults.optimizer;
+        },
+        schedule() {
+            return this.fields.schedule || this.defaults.schedule;
+        },
+        /**
+         * The settings this optimizer doesn't read with this schedule
+         */
+        ignored() {
+            const byOptimizer = this.info?.choices?.optimizer_ignores || {};
+            return byOptimizer[this.optimizer]?.[this.schedule] || [];
         },
         /**
          * "" (whole images held out), "collection" or "lines" (recognition only)
@@ -792,11 +838,11 @@ export default {
          */
         schedules() {
             const { schedule = [], optimizer_schedules: limited = {} } = this.info?.choices || {};
-            const { optimizer = this.defaults.optimizer } = this.parseExtra(this.fields.extra);
-            return limited[optimizer] || schedule;
+            return limited[this.optimizer] || schedule;
         },
         scheduleParams() {
-            return SCHEDULE_PARAMS[this.fields.schedule || this.defaults.schedule] || [];
+            return (SCHEDULE_PARAMS[this.schedule] || [])
+                .filter((p) => !this.ignored.includes(p.key));
         },
         /**
          * The options for the API: only what differs from the defaults
@@ -805,18 +851,21 @@ export default {
             if (this.mode === "default") return {};
             if (this.mode === "faster") {
                 const options = { ...FASTER[this.job] };
+                // PP-OCR's schedule is made for a fixed number of epochs
+                if (this.defaults.quit !== "early") delete options.lag;
                 // fine-tuning: train the new last layer alone for a while
-                if (this.isRecognition && this.hasBaseModel) options.freeze_backbone = 1000;
+                if (this.canFreeze) options.freeze_backbone = 1000;
                 return options;
             }
             const f = this.fields;
             const options = {};
             const usable = new Set([
-                "epochs", "min_epochs", "warmup", "gradient_clip_val",
+                "epochs", "min_epochs", "gradient_clip_val",
                 ...this.scheduleParams.map((p) => p.key),
             ]);
-            if (f.stopEarly) usable.add("lag");
-            if (this.isRecognition && this.hasBaseModel) usable.add("freeze_backbone");
+            if (!this.ignored.includes("warmup")) usable.add("warmup");
+            if (this.stopEarly) usable.add("lag");
+            if (this.canFreeze) usable.add("freeze_backbone");
             if (this.isRecognition) usable.add("batch_size");
             if (this.holdsOutImages) usable.add("validation_pages");
             NUMBER_FIELDS.forEach((key) => {
@@ -833,11 +882,10 @@ export default {
             } else if (f.lratePreset) {
                 options.lrate = Number(f.lratePreset);
             }
-            const quit = f.stopEarly ? "early" : "fixed";
-            if (quit !== this.defaults.quit) options.quit = quit;
+            if (f.stopEarly !== null) options.quit = f.stopEarly ? "early" : "fixed";
             if (f.schedule) options.schedule = f.schedule;
             if (f.augment) options.augment = true;
-            if (f.normalization) options.normalization = f.normalization;
+            if (this.isRecognition && f.normalization) options.normalization = f.normalization;
             if (this.validationMode === "lines") options.validation = "lines";
             else if (this.validationMode === "collection") {
                 // none picked yet: the server asks for one
@@ -860,8 +908,15 @@ export default {
          */
         summary() {
             const d = this.defaults;
+            if (!d.epochs) {
+                return this.baseFailed
+                    ? "The base model could not be read: its default settings are unknown."
+                    : "Reading the base model's default settings…";
+            }
             const o = { ...d, ...this.options, ...(this.options.extra || {}) };
-            const parts = [`Up to ${o.epochs} epochs`];
+            const names = (this.hasBaseModel ? this.base.architectures : [])
+                .map((name) => ARCHITECTURE_LABELS[name] || name).join(" and ");
+            const parts = [`${names ? `${names} model: up` : "Up"} to ${o.epochs} epochs`];
             if (o.quit === "early") {
                 parts.push(`stops after ${o.lag} without improvement`);
             }
@@ -903,8 +958,9 @@ export default {
                 this.$emit("input", options);
             },
         },
-        defaults(defaults) {
-            this.fields.stopEarly = defaults.quit === "early";
+        baseModel: {
+            immediate: true,
+            handler: "readBaseModel",
         },
         schedules(schedules) {
             if (!schedules.includes(this.fields.schedule)) this.fields.schedule = "";
@@ -933,9 +989,31 @@ export default {
             this.mode = mode;
             this.autoFaster = false;
         },
+        /**
+         * The base model's architecture and defaults, for the one picked last
+         */
+        async readBaseModel(pk) {
+            this.base = null;
+            this.baseFailed = false;
+            if (!pk) return;
+            try {
+                const { data } = await retrieveBaseModelTraining(pk);
+                if (this.baseModel === pk) this.base = data;
+            } catch (error) {
+                if (this.baseModel === pk) this.baseFailed = true;
+            }
+        },
+        /**
+         * The default an empty field keeps: "Varies" when the parts of a
+         * segmentation model have their own
+         */
         placeholder(key) {
             const value = this.defaults[key];
-            return value === undefined || value === null || value === -1 ? "" : String(value);
+            if (value === null) return "Varies";
+            return value === undefined ? "" : String(value);
+        },
+        defaultLabel(label) {
+            return label ? `Default (${label})` : "Default";
         },
         /**
          * 0.0005 as 5e-4, the way learning rates are usually written
@@ -959,7 +1037,7 @@ export default {
             return PRECISION_LABELS[precision] || precision;
         },
         scheduleLabel(schedule) {
-            return SCHEDULE_LABELS[schedule] || schedule;
+            return SCHEDULE_LABELS[schedule] || schedule || "";
         },
         /**
          * "name = value" lines, or ketos options ("--sched-patience 10

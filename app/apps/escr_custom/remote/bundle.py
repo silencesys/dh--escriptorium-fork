@@ -268,6 +268,41 @@ def validation_loss():
     return ValidationLoss()
 
 
+# what counts as an improvement for the "reduce on plateau" schedule: a tenth
+# fewer errors than the best epoch so far
+PLATEAU_GAIN = 0.1
+# the character accuracy below which a model hasn't started to learn yet
+LEARNING_FROM = 0.2
+
+
+def plateau_rule():
+    """A callback that has a recognition training's "reduce on plateau" schedule
+    count an epoch as better only with clearly fewer errors, and only once the
+    model learns. By kraken's rule any gain counts, so a CER creeping down by
+    0.1 points an epoch never lowers the learning rate, and the first epochs,
+    all at 100%, lower it before the model has learned anything."""
+    from lightning.pytorch.callbacks import Callback
+    from torch.optim.lr_scheduler import ReduceLROnPlateau
+
+    class PlateauRule(Callback):
+        # Lightning steps the schedule right after the validation
+        def on_validation_end(self, trainer, pl_module):
+            accuracy = trainer.callback_metrics.get('val_metric')
+            if trainer.sanity_checking or accuracy is None or not hasattr(pl_module, 'val_cer'):
+                return
+            for config in trainer.lr_scheduler_configs:
+                scheduler = config.scheduler
+                if not isinstance(scheduler, ReduceLROnPlateau):
+                    continue
+                scheduler.threshold_mode = 'abs'
+                # before the first step, its best is -inf
+                scheduler.threshold = PLATEAU_GAIN * (1 - scheduler.best) if scheduler.best >= 0 else 0
+                if float(accuracy) < LEARNING_FROM:
+                    scheduler.num_bad_epochs = 0
+
+    return PlateauRule()
+
+
 def use_freeze_backbone(kwargs):
     """Takes `freeze_backbone` out of a KrakenTrainer's keyword arguments and
     adds our callback for it instead: kraken 7.2's own one indexes the model

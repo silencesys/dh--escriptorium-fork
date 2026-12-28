@@ -115,7 +115,7 @@
         <EscrTrainingSettings
             v-model="options"
             :model-type="modelType"
-            :has-base-model="!!form.model"
+            :base-model="form.model"
             :on-gpu="target === 'runpod'"
             :collections="validationCollections"
             :disabled="isSubmitting"
@@ -178,6 +178,8 @@ export default {
             modelType: "recognizer",
             // training settings; empty trains with kraken's defaults
             options: {},
+            // whether our endpoint is there, which sends the defaults shown too
+            settingsAvailable: false,
             optionErrors: {},
             // "server", or "runpod" for a rented GPU (when the server offers it)
             target: "server",
@@ -340,6 +342,7 @@ export default {
         this.fetchSegmentModels();
         try {
             const { data } = await retrieveTrainingInfo();
+            this.settingsAvailable = !!data.available;
             this.remote = data.remote && data.remote.available ? data.remote : null;
             // the GPU by default, unless the user's RunPod trainings are all taken
             if (this.remote && !this.remoteBusy) this.target = "runpod";
@@ -389,8 +392,9 @@ export default {
                     );
                     waiting = !!data?.waiting;
                     this.remote.active += 1;
-                } else if (Object.keys(this.options).length) {
+                } else if (this.settingsAvailable) {
                     // our endpoint: upstream's training, with the settings
+                    // and the defaults the form shows
                     await trainCollectionWithOptions(
                         this.currentCollection.id,
                         this.modelType,
